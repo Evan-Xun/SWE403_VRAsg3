@@ -1,0 +1,14 @@
+Kitchen model credits
+
+“French Door Fridge”, “Built-in Wall Oven” and “Built-in Dishwasher” by vinish.dev
+https://vinish.dev/free-3d-models/
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+The refrigerator and wall oven are positioned and configured for XR in the restaurant scene.
+
+Restaurant gas range and griddle, commercial sink and dishwasher, cookware,
+kitchen utensils, and knives and boards by Free Game 3D Assets
+https://3d.freegameui.net/en/models/scene/kitchen
+CC0 1.0 Universal
+https://creativecommons.org/publicdomain/zero/1.0/
+Selected mesh parts from these collections are assembled in the restaurant scene.
