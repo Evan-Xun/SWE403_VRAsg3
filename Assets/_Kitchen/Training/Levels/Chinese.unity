@@ -191,6 +191,7 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 1173099068}
+  - component: {fileID: 1900000100}
   m_Layer: 0
   m_Name: Workstation Anchors
   m_TagString: Untagged
@@ -363,6 +364,14 @@ Transform:
   m_Children: []
   m_Father: {fileID: 1173099068}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1900000100
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_GameObject: {fileID: 1173099067}
+  m_Enabled: 1
+  m_Script: {fileID: 11500000, guid: fa0e646c7a4246bbb8aebd5fe0ab5f2f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0
