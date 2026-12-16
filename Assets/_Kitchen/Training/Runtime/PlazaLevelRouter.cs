@@ -31,7 +31,7 @@ namespace Kitchen.Training
             if (!head) return;
             Vector3 at = head.position;
             KitchenPortal destination = null;
-            if (desired && desired.IsInside(at))
+            if (desired && (desired.IsInside(at) || IsChineseDrillExit(at)))
             {
                 destination = desired;
             }
@@ -56,6 +56,14 @@ namespace Kitchen.Training
 
             if (!transitioning && (((!desired || desired != failed) && !IsCurrent(desired)) || retry))
                 StartCoroutine(ChangeModule());
+        }
+
+        private bool IsChineseDrillExit(Vector3 headPosition)
+        {
+            if (!active || active.LevelId != 1 || desired.LevelId != 1) return false;
+            var round = active.ContentRoot.GetComponent<FriedRiceRound>();
+            var p = desired.Room.InverseTransformPoint(headPosition);
+            return round && round.Fire && Mathf.Abs(p.x) < 2f && p.z > -8f && p.z < -4f;
         }
 
         public bool RetryCurrent()
@@ -158,3 +166,4 @@ namespace Kitchen.Training
         }
     }
 }
+
