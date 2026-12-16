@@ -14,3 +14,10 @@ FriedRiceRound exposes Step, Score, Complete and Feedback. The station uses Kitc
 
 ## Hardware acceptance record
 Record headset model, build identifier and tester. Check both hands, ingredient reach, visibility, safe exit from both positions, telephone selection beyond the doorway, retry, re-entry and audio cleanup. Test dropping every tool. Record one correct run and one recovered error. Editor logic checks cannot establish tracking, locomotion comfort or controller bindings.
+
+## 95-second group-video segment (record on the headset)
+0–12 s: Enter Chinese Kitchen from the plaza. Show the ingredient bench, wok and exit. Demonstrate the grip with the bowl.
+12–32 s: Crack and beat the egg, stage rice and vegetables, switch on the hob and tilt the oil bottle over the wok.
+32–55 s: Show the alarm on the second burner. Warn others at the exit, leave the doorway and select the outdoor simulated phone. Show the return to the safe workstation.
+55–77 s: Add the ingredients, perform the two return strokes, season and turn off the heat. Show the plate moving from the wok to the service counter.
+77–95 s: Show the score, retry and explain one recovery. For an error-recovery insert, record a separate run and label the cut. Keep the group narration and the physical controller footage aligned.
