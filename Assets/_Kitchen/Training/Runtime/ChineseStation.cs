@@ -46,7 +46,58 @@ namespace Kitchen.Training
             var mesh=new Mesh();mesh.vertices=v;mesh.triangles=tris.ToArray();mesh.RecalculateNormals();mesh.RecalculateBounds();
             obj.GetComponent<MeshFilter>().mesh=mesh;return obj;
         }
+                void SignText(string words,Vector3 pos,float size,Color color){
+            var text=Label(words,pos,size);text.color=color;text.fontStyle=FontStyle.Bold;
+        }
+        void HouseDetails(){
+                        // Framed service window and low shelves give the pass its own architectural volume.
+            for(int side=-1;side<=1;side+=2){
+                Decor("Pass upright",PrimitiveType.Cube,pass+new Vector3(side*.69f,.60f,.38f),new Vector3(.07f,1.25f,.09f),wood);
+            }
+            Decor("Pass canopy",PrimitiveType.Cube,pass+new Vector3(0,1.23f,.15f),new Vector3(1.56f,.10f,.63f),wood);
+            Decor("Order rail",PrimitiveType.Cube,pass+new Vector3(0,1.03f,.29f),new Vector3(1.35f,.026f,.04f),Color.gray);
+            for(int i=0;i<3;i++){
+                float px=(i-1)*.29f;
+                Decor("Order slip",PrimitiveType.Cube,pass+new Vector3(px,.95f,.28f),new Vector3(.19f,.17f,.01f),cream);
+                SignText("0"+(i+1),pass+new Vector3(px,.95f,.26f),.023f,wood);
+            }
+            Color elm=new Color(.24f,.105f,.058f), cinnabar=new Color(.56f,.09f,.048f), gold=new Color(.9f,.69f,.37f), paper=new Color(.96f,.85f,.61f), ink=new Color(.10f,.18f,.16f);
+            // A continuous timber valance ties the three work areas into one shopfront.
+            Decor("Continuous shop cornice",PrimitiveType.Cube,new Vector3(0,3.03f,2.46f),new Vector3(8.6f,.15f,.42f),elm);
+            Decor("Gilded cornice edge",PrimitiveType.Cube,new Vector3(0,2.98f,2.23f),new Vector3(8.58f,.022f,.03f),gold);
+            Decor("House name frame",PrimitiveType.Cube,new Vector3(0,2.88f,1.96f),new Vector3(2.45f,.48f,.12f),gold);
+            Decor("Carved house name plaque",PrimitiveType.Cube,new Vector3(0,2.88f,1.885f),new Vector3(2.39f,.42f,.04f),ink);
+            SignText("GOLDEN  WOK",new Vector3(0,2.90f,1.85f),.089f,paper);
+            // Menu posters hang on wood rails with an illustrated bowl and steam motif.
+            foreach(int side in new[]{-1,1}){
+                float x=side<0?-3.25f:3.08f;
+                Decor("Menu poster mount",PrimitiveType.Cube,new Vector3(x,1.37f,1.94f),new Vector3(.77f,.87f,.045f),elm);
+                Decor("Printed menu paper",PrimitiveType.Cube,new Vector3(x,1.37f,1.91f),new Vector3(.72f,.81f,.025f),paper);
+                SignText(side<0?"HOUSE SPECIAL":"WOK KITCHEN",new Vector3(x,1.65f,1.88f),.024f,cinnabar);
+                Decor("Printed bowl illustration",PrimitiveType.Sphere,new Vector3(x,1.34f,1.875f),new Vector3(.38f,.15f,.014f),cinnabar);
+                for(int i=-1;i<=1;i++){var steam=Decor("Ink steam stroke",PrimitiveType.Cube,new Vector3(x+i*.074f,1.47f,1.87f),new Vector3(.014f,.082f,.01f),gold);steam.transform.localRotation=Quaternion.Euler(0,0,i*13);}
+                SignText(side<0?"EGG FRIED RICE":"FRESH TO ORDER",new Vector3(x,1.11f,1.87f),.021f,ink);
+            }
+            // Bamboo steamers and condiment bottles anchor the service end.
+            for(int j=0;j<3;j++){
+                Vector3 at=pass+new Vector3(-.46f,.065f+j*.096f,.12f);
+                Decor("Bamboo steamer basket",PrimitiveType.Cylinder,at,new Vector3(.33f,.052f,.33f),wood);
+                Decor("Bound bamboo rim",PrimitiveType.Cylinder,at+Vector3.up*.044f,new Vector3(.34f,.009f,.34f),gold);
+            }
+            for(int i=0;i<6;i++)Decor("Woven steamer lid",PrimitiveType.Cube,pass+new Vector3(-.46f+(i-2.5f)*.039f,.317f,.12f),new Vector3(.022f,.012f,.20f),elm);
+            for(int i=0;i<3;i++){
+                var at=prep+new Vector3(-.82f+i*.15f,.11f,.31f);
+                Decor("Soy cruet",PrimitiveType.Cylinder,at,new Vector3(.10f,.11f,.10f),ink);
+                Decor("Printed bottle band",PrimitiveType.Cylinder,at,new Vector3(.105f,.04f,.105f),i==0?cinnabar:paper);
+                Decor("Bottle neck",PrimitiveType.Cylinder,at+Vector3.up*.14f,new Vector3(.045f,.04f,.045f),gold);
+            }
+            for(int i=0;i<7;i++){
+                var stalk=Decor("Scallion bunch",PrimitiveType.Cylinder,prep+new Vector3(.40f+i*.022f,.048f,.18f),new Vector3(.018f,.12f,.018f),new Color(.18f,.42f,.17f));
+                stalk.transform.localRotation=Quaternion.Euler(78,0,i*2);
+            }
+        }
         void DressKitchen(){
+            HouseDetails();
             Color jade=new Color(.17f,.32f,.29f), walnut=new Color(.30f,.15f,.09f), brass=new Color(.79f,.52f,.22f);
             Color ivory=new Color(.93f,.87f,.71f), steel=new Color(.30f,.32f,.31f);
             // Narrow reveals separate the glaze tiles; all dressing is non-interactive.
@@ -114,7 +165,7 @@ namespace Kitchen.Training
             foreach(float height in new[]{.05f,1.38f}) Shape("Brass backsplash border",PrimitiveType.Cube,wok+new Vector3(0,height,.765f),new Vector3(3.45f,.025f,.018f),new Color(.93f,.68f,.32f));
             foreach(float x in new[]{-1.4f,1.4f}){Shape("Red lantern",PrimitiveType.Sphere,wok+new Vector3(x,1.15f,.62f),new Vector3(.26f,.31f,.24f),new Color(.91f,.11f,.045f));Shape("Lantern tassel",PrimitiveType.Cylinder,wok+new Vector3(x,.93f,.62f),new Vector3(.028f,.075f,.028f),new Color(.88f,.59f,.17f));}
             DressKitchen();
-            var pan=Vessel("Iron wok",wok+Vector3.up*.045f,.32f,.14f,new Color(.14f,.15f,.15f));
+            Vessel("Iron wok",wok+Vector3.up*.045f,.32f,.14f,new Color(.14f,.15f,.15f));
             Decor("Wok handle",PrimitiveType.Cube,wok+new Vector3(.37f,.14f,0),new Vector3(.29f,.046f,.055f),wood);
             food=Shape("Wok contents",PrimitiveType.Sphere,wok+Vector3.up*.13f,new Vector3(.38f,.05f,.38f),Color.yellow);
             flame=Shape("Drill fire - second burner",PrimitiveType.Sphere,wok+new Vector3(.8f,.28f,0),new Vector3(.31f,.52f,.31f),new Color(1,.23f,.02f));
@@ -183,6 +234,8 @@ namespace Kitchen.Training
         }
     }
 }
+
+
 
 
 
