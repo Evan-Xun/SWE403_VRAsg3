@@ -31,6 +31,8 @@ namespace Kitchen.Training
         }
         void Counter(Vector3 center,Vector3 size){
             Shape("Worktop",PrimitiveType.Cube,center-Vector3.up*.07f,size,cream);
+            Shape("Vermilion lacquer front",PrimitiveType.Cube,center+new Vector3(0,-.48f,-size.z*.5f),new Vector3(size.x-.12f,.66f,.045f),new Color(.64f,.12f,.075f));
+            Shape("Brass cabinet rail",PrimitiveType.Cube,center+new Vector3(0,-.22f,-size.z*.5f-.03f),new Vector3(size.x-.19f,.024f,.025f),new Color(.89f,.65f,.29f));
             Shape("Cabinet",PrimitiveType.Cube,center-Vector3.up*.50f,new Vector3(size.x-.08f,.80f,size.z-.08f),wood);
         }
         void Prop(Act action,string name,Vector3 at,PrimitiveType shape,Vector3 size,Color color){
@@ -47,6 +49,9 @@ namespace Kitchen.Training
         void Start(){
             round=GetComponent<FriedRiceRound>();round.Feedback+=Feedback;
             Counter(prep,new Vector3(1.9f,.14f,.9f));Counter(wok,new Vector3(2.15f,.14f,.9f));Counter(pass,new Vector3(1.4f,.14f,.9f));
+            Shape("Lacquer backsplash",PrimitiveType.Cube,wok+new Vector3(0,.69f,.83f),new Vector3(3.6f,1.55f,.10f),new Color(.46f,.075f,.045f));
+            foreach(float height in new[]{.05f,1.38f}) Shape("Brass backsplash border",PrimitiveType.Cube,wok+new Vector3(0,height,.765f),new Vector3(3.45f,.025f,.018f),new Color(.93f,.68f,.32f));
+            foreach(float x in new[]{-1.4f,1.4f}){Shape("Red lantern",PrimitiveType.Sphere,wok+new Vector3(x,1.15f,.62f),new Vector3(.26f,.31f,.24f),new Color(.91f,.11f,.045f));Shape("Lantern tassel",PrimitiveType.Cylinder,wok+new Vector3(x,.93f,.62f),new Vector3(.028f,.075f,.028f),new Color(.88f,.59f,.17f));}
             Shape("Wok",PrimitiveType.Cylinder,wok+Vector3.up*.06f,new Vector3(.54f,.05f,.54f),Color.gray);
             food=Shape("Wok contents",PrimitiveType.Sphere,wok+Vector3.up*.13f,new Vector3(.38f,.05f,.38f),Color.yellow);
             flame=Shape("Drill fire - second burner",PrimitiveType.Sphere,wok+new Vector3(.8f,.28f,0),new Vector3(.31f,.52f,.31f),new Color(1,.23f,.02f));
@@ -115,6 +120,7 @@ namespace Kitchen.Training
         }
     }
 }
+
 
 
 

@@ -61,7 +61,7 @@ namespace Kitchen.Training
         private bool IsChineseDrillExit(Vector3 headPosition)
         {
             if (!active || active.LevelId != 1 || desired.LevelId != 1) return false;
-            var round = active.ContentRoot.GetComponent<FriedRiceRound>();
+            var round = active.ContentRoot.GetComponentInChildren<FriedRiceRound>();
             var p = desired.Room.InverseTransformPoint(headPosition);
             return round && round.Fire && Mathf.Abs(p.x) < 2f && p.z > -8f && p.z < -4f;
         }
@@ -166,4 +166,5 @@ namespace Kitchen.Training
         }
     }
 }
+
 

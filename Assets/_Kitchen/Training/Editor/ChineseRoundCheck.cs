@@ -10,7 +10,7 @@ public static class ChineseRoundCheck
         var flags=System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance;
         typeof(ChineseStation).GetMethod("Update",flags).Invoke(station,null);
         var go=new GameObject("Evidence camera");var cam=go.AddComponent<Camera>();
-        var origin=station.transform;cam.transform.position=origin.TransformPoint(new Vector3(-.8f,2.15f,-1.65f));
+        var origin=station.transform;cam.transform.position=origin.TransformPoint(new Vector3(-.4f,1.85f,-2.85f));
         cam.transform.LookAt(origin.TransformPoint(new Vector3(0,1.18f,1.45f)));cam.fieldOfView=65;
         var rt=RenderTexture.GetTemporary(1280,720,24);var old=RenderTexture.active;cam.targetTexture=rt;
         UnityEditor.ShaderUtil.allowAsyncCompilation=false;cam.Render();RenderTexture.active=rt;
@@ -33,7 +33,7 @@ public static class ChineseRoundCheck
         var round=UnityEngine.Object.FindFirstObjectByType<FriedRiceRound>(FindObjectsInactive.Include);
         if(!round)throw new Exception("Missing round on Chinese scene");
         round.transform.root.SetPositionAndRotation(room.position,room.rotation);
-        round.gameObject.SetActive(true);
+        round.GetComponentInParent<KitchenLevel>(true).ContentRoot.gameObject.SetActive(true);
         var station=round.gameObject.AddComponent<ChineseStation>();typeof(ChineseStation).GetMethod("Start",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance).Invoke(station,null);
         Act[] path={Act.CrackEgg,Act.BeatEgg,Act.PrepareRice,Act.PrepareVegetables,Act.HeatOn,Act.AddOil,Act.Evacuate,Act.ReportOutside,Act.EggIntoWok,Act.RiceIntoWok,Act.VegetablesIntoWok,Act.StirLeft,Act.StirRight,Act.StirLeft,Act.StirRight,Act.StirLeft,Act.Season,Act.HeatOff,Act.Plate,Act.Deliver};
         foreach(var action in path){
@@ -64,6 +64,7 @@ public static class ChineseRoundCheck
         Debug.Log("CHINESE_CHECK_PASS scene binding, station assembly, twenty-step completion, round reset and duplicate penalty.");
     }
 }
+
 
 
 
