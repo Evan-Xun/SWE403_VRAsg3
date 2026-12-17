@@ -49,7 +49,27 @@ namespace Kitchen.Training
                 void SignText(string words,Vector3 pos,float size,Color color){
             var text=Label(words,pos,size);text.color=color;text.fontStyle=FontStyle.Bold;
         }
+                void PlaceAsset(string id,Vector3 basePoint,Vector3 size){
+            var model=Instantiate(Resources.Load<GameObject>("ChineseModels/"+id));
+            var group=new GameObject(id);model.transform.SetParent(group.transform,false);
+            var rs=model.GetComponentsInChildren<Renderer>();var b=rs[0].bounds;foreach(var r in rs)b.Encapsulate(r.bounds);
+            foreach(var renderer in rs){
+                if(id=="Avocado")continue;
+                string part=renderer.name.ToLowerInvariant();
+                Color finish=id=="Steamer"?new Color(.74f,.52f,.29f):id=="Boards"?new Color(.56f,.36f,.19f): id=="Wok"||part.Contains("burner")||part.Contains("grate")||part.Contains("knob")?new Color(.18f,.17f,.16f):new Color(.69f,.70f,.68f);
+                var mat=new Material(Shader.Find("Universal Render Pipeline/Lit"));mat.color=finish;mat.SetFloat("_Metallic",.18f);mat.SetFloat("_Smoothness",.48f);
+                var slots=renderer.sharedMaterials;for(int i=0;i<slots.Length;i++)slots[i]=mat;renderer.sharedMaterials=slots;
+            }
+            model.transform.position-=new Vector3(b.center.x,b.min.y,b.center.z);
+            group.transform.SetParent(transform,false);group.transform.localScale=new Vector3(size.x/b.size.x,size.y/b.size.y,size.z/b.size.z);group.transform.localPosition=basePoint;if(id=="Prep" || id=="Range")group.transform.localRotation=Quaternion.Euler(0,180,0);
+        }
         void HouseDetails(){
+            PlaceAsset("Range",new Vector3(0,.015f,1.55f),new Vector3(1.96f,1.11f,.94f));
+            PlaceAsset("Prep",new Vector3(-2,.01f,.5f),new Vector3(1.94f,.92f,.93f));
+            PlaceAsset("Wok",wok,new Vector3(.9f,.20f,.58f));
+            PlaceAsset("Boards",prep+new Vector3(-.52f,.05f,.30f),new Vector3(.46f,.32f,.19f));
+            PlaceAsset("Avocado",prep+new Vector3(.38f,.04f,-.16f),new Vector3(.13f,.08f,.18f));
+            PlaceAsset("Steamer",pass+new Vector3(-.44f,.04f,.12f),new Vector3(.42f,.32f,.42f));
                         // Framed service window and low shelves give the pass its own architectural volume.
             for(int side=-1;side<=1;side+=2){
                 Decor("Pass upright",PrimitiveType.Cube,pass+new Vector3(side*.69f,.60f,.38f),new Vector3(.07f,1.25f,.09f),wood);
@@ -79,12 +99,7 @@ namespace Kitchen.Training
                 SignText(side<0?"EGG FRIED RICE":"FRESH TO ORDER",new Vector3(x,1.11f,1.87f),.021f,ink);
             }
             // Bamboo steamers and condiment bottles anchor the service end.
-            for(int j=0;j<3;j++){
-                Vector3 at=pass+new Vector3(-.46f,.065f+j*.096f,.12f);
-                Decor("Bamboo steamer basket",PrimitiveType.Cylinder,at,new Vector3(.33f,.052f,.33f),wood);
-                Decor("Bound bamboo rim",PrimitiveType.Cylinder,at+Vector3.up*.044f,new Vector3(.34f,.009f,.34f),gold);
-            }
-            for(int i=0;i<6;i++)Decor("Woven steamer lid",PrimitiveType.Cube,pass+new Vector3(-.46f+(i-2.5f)*.039f,.317f,.12f),new Vector3(.022f,.012f,.20f),elm);
+            
             for(int i=0;i<3;i++){
                 var at=prep+new Vector3(-.82f+i*.15f,.11f,.31f);
                 Decor("Soy cruet",PrimitiveType.Cylinder,at,new Vector3(.10f,.11f,.10f),ink);
@@ -141,10 +156,12 @@ namespace Kitchen.Training
             }
         }
         void Counter(Vector3 center,Vector3 size){
+            if(center==prep || center==wok){var surface=Shape("Worktop collider",PrimitiveType.Cube,center-Vector3.up*.07f,size,cream);surface.GetComponent<Renderer>().enabled=false;return;}
             Shape("Worktop",PrimitiveType.Cube,center-Vector3.up*.07f,size,cream);
             Shape("Vermilion lacquer front",PrimitiveType.Cube,center+new Vector3(0,-.48f,-size.z*.5f),new Vector3(size.x-.12f,.66f,.045f),new Color(.64f,.12f,.075f));
             Shape("Brass cabinet rail",PrimitiveType.Cube,center+new Vector3(0,-.22f,-size.z*.5f-.03f),new Vector3(size.x-.19f,.024f,.025f),new Color(.89f,.65f,.29f));
             for(int i=0;i<3;i++){float x=(i-1)*size.x/3f;Decor("Framed drawer",PrimitiveType.Cube,center+new Vector3(x,-.45f,-size.z*.5f-.032f),new Vector3(size.x/3f-.04f,.48f,.025f),new Color(.50f,.095f,.055f));Decor("Brass pull",PrimitiveType.Cube,center+new Vector3(x,-.29f,-size.z*.5f-.06f),new Vector3(.15f,.024f,.034f),new Color(.88f,.62f,.26f));}
+            if(center==prep || center==wok)return;
             Shape("Cabinet",PrimitiveType.Cube,center-Vector3.up*.50f,new Vector3(size.x-.08f,.80f,size.z-.08f),wood);
         }
         void Prop(Act action,string name,Vector3 at,PrimitiveType shape,Vector3 size,Color color){
@@ -165,8 +182,7 @@ namespace Kitchen.Training
             foreach(float height in new[]{.05f,1.38f}) Shape("Brass backsplash border",PrimitiveType.Cube,wok+new Vector3(0,height,.765f),new Vector3(3.45f,.025f,.018f),new Color(.93f,.68f,.32f));
             foreach(float x in new[]{-1.4f,1.4f}){Shape("Red lantern",PrimitiveType.Sphere,wok+new Vector3(x,1.15f,.62f),new Vector3(.26f,.31f,.24f),new Color(.91f,.11f,.045f));Shape("Lantern tassel",PrimitiveType.Cylinder,wok+new Vector3(x,.93f,.62f),new Vector3(.028f,.075f,.028f),new Color(.88f,.59f,.17f));}
             DressKitchen();
-            Vessel("Iron wok",wok+Vector3.up*.045f,.32f,.14f,new Color(.14f,.15f,.15f));
-            Decor("Wok handle",PrimitiveType.Cube,wok+new Vector3(.37f,.14f,0),new Vector3(.29f,.046f,.055f),wood);
+
             food=Shape("Wok contents",PrimitiveType.Sphere,wok+Vector3.up*.13f,new Vector3(.38f,.05f,.38f),Color.yellow);
             flame=Shape("Drill fire - second burner",PrimitiveType.Sphere,wok+new Vector3(.8f,.28f,0),new Vector3(.31f,.52f,.31f),new Color(1,.23f,.02f));
             alarm=gameObject.AddComponent<AudioSource>();alarm.loop=true;alarm.volume=.12f;
@@ -234,6 +250,8 @@ namespace Kitchen.Training
         }
     }
 }
+
+
 
 
 
