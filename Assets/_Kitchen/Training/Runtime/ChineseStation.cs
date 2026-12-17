@@ -49,7 +49,7 @@ namespace Kitchen.Training
                 void SignText(string words,Vector3 pos,float size,Color color){
             var text=Label(words,pos,size);text.color=color;text.fontStyle=FontStyle.Bold;
         }
-                void PlaceAsset(string id,Vector3 basePoint,Vector3 size){
+                GameObject PlaceAsset(string id,Vector3 basePoint,Vector3 size){
             var model=Instantiate(Resources.Load<GameObject>("ChineseModels/"+id));
             var group=new GameObject(id);model.transform.SetParent(group.transform,false);
             var rs=model.GetComponentsInChildren<Renderer>();var b=rs[0].bounds;foreach(var r in rs)b.Encapsulate(r.bounds);
@@ -57,11 +57,11 @@ namespace Kitchen.Training
                 if(id=="Avocado")continue;
                 string part=renderer.name.ToLowerInvariant();
                 Color finish=id=="Steamer"?new Color(.74f,.52f,.29f):id=="Boards"?new Color(.56f,.36f,.19f): id=="Wok"||part.Contains("burner")||part.Contains("grate")||part.Contains("knob")?new Color(.18f,.17f,.16f):new Color(.69f,.70f,.68f);
-                var mat=new Material(Shader.Find("Universal Render Pipeline/Lit"));mat.color=finish;mat.SetFloat("_Metallic",.18f);mat.SetFloat("_Smoothness",.48f);
+                var mat=new Material(Resources.Load<Shader>("ChineseModels/GlazedSurface"));mat.SetColor("_Tint",finish);
                 var slots=renderer.sharedMaterials;for(int i=0;i<slots.Length;i++)slots[i]=mat;renderer.sharedMaterials=slots;
             }
             model.transform.position-=new Vector3(b.center.x,b.min.y,b.center.z);
-            group.transform.SetParent(transform,false);group.transform.localScale=new Vector3(size.x/b.size.x,size.y/b.size.y,size.z/b.size.z);group.transform.localPosition=basePoint;if(id=="Prep" || id=="Range")group.transform.localRotation=Quaternion.Euler(0,180,0);
+            group.transform.SetParent(transform,false);group.transform.localScale=new Vector3(size.x/b.size.x,size.y/b.size.y,size.z/b.size.z);group.transform.localPosition=basePoint;if(id=="Prep" || id=="Range")group.transform.localRotation=Quaternion.Euler(0,180,0); return group;
         }
         Color timber=new Color(.47f,.22f,.12f), porcelain=new Color(.94f,.87f,.72f), gilt=new Color(.78f,.52f,.18f);
         GameObject Panel(string n,Vector3 p,Vector3 size,Color c,string pattern=null){
@@ -71,12 +71,12 @@ namespace Kitchen.Training
         }
         void Skin(GameObject o,string pattern){
             var r=o.GetComponent<Renderer>();r.SetPropertyBlock(null);
-            var m=new Material(Shader.Find("Universal Render Pipeline/Lit"));m.mainTexture=Resources.Load<Texture2D>("ChineseModels/"+pattern);m.SetFloat("_Smoothness",.32f);r.sharedMaterial=m;
+            var m=new Material(Resources.Load<Shader>("ChineseModels/GlazedSurface"));m.mainTexture=Resources.Load<Texture2D>("ChineseModels/"+pattern);r.sharedMaterial=m;
         }
         void DressKitchen(){
                         foreach(float px in new[]{-2f,.25f,2.6f}){
                 var lamp=new GameObject("Warm work light");lamp.transform.SetParent(transform,false);lamp.transform.localPosition=new Vector3(px,2.58f,.63f);
-                var l=lamp.AddComponent<Light>();l.type=LightType.Point;l.range=4.6f;l.intensity=2.2f;l.color=new Color(1,.85f,.66f);
+                var l=lamp.AddComponent<Light>();l.type=LightType.Point;l.range=4.6f;l.intensity=1.25f;l.color=new Color(1,.95f,.87f);
             }
             Panel("Plaster rear wall",new Vector3(.1f,1.57f,2.5f),new Vector3(7.8f,3.14f,.1f),porcelain);
             for(int ix=0;ix<12;ix++)for(int iz=0;iz<12;iz++)
@@ -92,6 +92,14 @@ namespace Kitchen.Training
             Counter(new Vector3(-2,.92f,1.58f),new Vector3(2.08f,.14f,.84f));
             Counter(new Vector3(1.56f,.92f,1.55f),new Vector3(1.12f,.14f,.85f));
             Counter(new Vector3(2,.92f,.55f),new Vector3(.92f,.14f,1.35f));
+                        PlaceAsset("LiddedPot",new Vector3(1.52f,.94f,1.68f),new Vector3(.44f,.31f,.39f));
+            PlaceAsset("Colander",new Vector3(-2.52f,.94f,.74f),new Vector3(.34f,.15f,.29f));
+            PlaceAsset("ServingTongs",pass+new Vector3(.41f,.035f,-.16f),new Vector3(.33f,.037f,.10f));
+            PlaceAsset("SoupLadle",new Vector3(.42f,.98f,1.37f),new Vector3(.38f,.075f,.10f));
+            for(int i=0;i<4;i++){
+                var bowl=Vessel("Serving bowl",pass+new Vector3(.40f,.02f+i*.026f,.17f),.155f,.083f,Color.white);
+                Vessel("Cobalt foot ring",pass+new Vector3(.40f,.026f+i*.026f,.17f),.084f,.013f,new Color(.09f,.19f,.43f));
+            }
             PlaceAsset("Steamer",new Vector3(-2.65f,.94f,1.5f),new Vector3(.44f,.36f,.44f));
             PlaceAsset("Steamer",new Vector3(-2.15f,.94f,1.5f),new Vector3(.39f,.26f,.39f));
             for(int i=0;i<3;i++){
@@ -139,7 +147,7 @@ namespace Kitchen.Training
         }
         void Counter(Vector3 center,Vector3 size){
             if(center==wok){var surface=Shape("Worktop collider",PrimitiveType.Cube,center-Vector3.up*.07f,size,cream);surface.GetComponent<Renderer>().enabled=false;return;}
-            Shape("Worktop",PrimitiveType.Cube,center-Vector3.up*.07f,size,cream);
+            Skin(Shape("Worktop",PrimitiveType.Cube,center-Vector3.up*.07f,size,cream),"IvoryStone");
             Shape("Vermilion lacquer front",PrimitiveType.Cube,center+new Vector3(0,-.48f,-size.z*.5f),new Vector3(size.x-.12f,.66f,.045f),timber);
             Shape("Brass cabinet rail",PrimitiveType.Cube,center+new Vector3(0,-.22f,-size.z*.5f-.03f),new Vector3(size.x-.19f,.024f,.025f),new Color(.89f,.65f,.29f));
             for(int i=0;i<3;i++){float x=(i-1)*size.x/3f;Decor("Framed drawer",PrimitiveType.Cube,center+new Vector3(x,-.45f,-size.z*.5f-.032f),new Vector3(size.x/3f-.04f,.48f,.025f),timber);Decor("Brass pull",PrimitiveType.Cube,center+new Vector3(x,-.29f,-size.z*.5f-.06f),new Vector3(.15f,.024f,.034f),new Color(.88f,.62f,.26f));}
@@ -148,6 +156,7 @@ namespace Kitchen.Training
         }
         void Prop(Act action,string name,Vector3 at,PrimitiveType shape,Vector3 size,Color color){
             var g=Shape(name,shape,at,size,color);var rb=g.AddComponent<Rigidbody>();rb.mass=.18f;
+            if(action==Act.BeatEgg || action==Act.StirLeft){var visual=PlaceAsset(action==Act.BeatEgg?"WireWhisk":"Turner",at,new Vector3(.09f,.24f,.065f));visual.transform.SetParent(g.transform,true);g.GetComponent<Renderer>().enabled=false;}
             var grab=g.AddComponent<XRGrabInteractable>();
             
             tools.Add(new Tool{obj=g,grab=grab,action=action,home=at});
@@ -233,6 +242,8 @@ namespace Kitchen.Training
         }
     }
 }
+
+
 
 
 
