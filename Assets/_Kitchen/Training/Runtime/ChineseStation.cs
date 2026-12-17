@@ -63,105 +63,87 @@ namespace Kitchen.Training
             model.transform.position-=new Vector3(b.center.x,b.min.y,b.center.z);
             group.transform.SetParent(transform,false);group.transform.localScale=new Vector3(size.x/b.size.x,size.y/b.size.y,size.z/b.size.z);group.transform.localPosition=basePoint;if(id=="Prep" || id=="Range")group.transform.localRotation=Quaternion.Euler(0,180,0);
         }
-        void HouseDetails(){
-            PlaceAsset("Range",new Vector3(0,.015f,1.55f),new Vector3(1.96f,1.11f,.94f));
-            PlaceAsset("Prep",new Vector3(-2,.01f,.5f),new Vector3(1.94f,.92f,.93f));
-            PlaceAsset("Wok",wok,new Vector3(.9f,.20f,.58f));
-            PlaceAsset("Boards",prep+new Vector3(-.52f,.05f,.30f),new Vector3(.46f,.32f,.19f));
-            PlaceAsset("Avocado",prep+new Vector3(.38f,.04f,-.16f),new Vector3(.13f,.08f,.18f));
-            PlaceAsset("Steamer",pass+new Vector3(-.44f,.04f,.12f),new Vector3(.42f,.32f,.42f));
-                        // Framed service window and low shelves give the pass its own architectural volume.
-            for(int side=-1;side<=1;side+=2){
-                Decor("Pass upright",PrimitiveType.Cube,pass+new Vector3(side*.69f,.60f,.38f),new Vector3(.07f,1.25f,.09f),wood);
-            }
-            Decor("Pass canopy",PrimitiveType.Cube,pass+new Vector3(0,1.23f,.15f),new Vector3(1.56f,.10f,.63f),wood);
-            Decor("Order rail",PrimitiveType.Cube,pass+new Vector3(0,1.03f,.29f),new Vector3(1.35f,.026f,.04f),Color.gray);
-            for(int i=0;i<3;i++){
-                float px=(i-1)*.29f;
-                Decor("Order slip",PrimitiveType.Cube,pass+new Vector3(px,.95f,.28f),new Vector3(.19f,.17f,.01f),cream);
-                SignText("0"+(i+1),pass+new Vector3(px,.95f,.26f),.023f,wood);
-            }
-            Color elm=new Color(.24f,.105f,.058f), cinnabar=new Color(.56f,.09f,.048f), gold=new Color(.9f,.69f,.37f), paper=new Color(.96f,.85f,.61f), ink=new Color(.10f,.18f,.16f);
-            // A continuous timber valance ties the three work areas into one shopfront.
-            Decor("Continuous shop cornice",PrimitiveType.Cube,new Vector3(0,3.03f,2.46f),new Vector3(8.6f,.15f,.42f),elm);
-            Decor("Gilded cornice edge",PrimitiveType.Cube,new Vector3(0,2.98f,2.23f),new Vector3(8.58f,.022f,.03f),gold);
-            Decor("House name frame",PrimitiveType.Cube,new Vector3(0,2.88f,1.96f),new Vector3(2.45f,.48f,.12f),gold);
-            Decor("Carved house name plaque",PrimitiveType.Cube,new Vector3(0,2.88f,1.885f),new Vector3(2.39f,.42f,.04f),ink);
-            SignText("GOLDEN  WOK",new Vector3(0,2.90f,1.85f),.089f,paper);
-            // Menu posters hang on wood rails with an illustrated bowl and steam motif.
-            foreach(int side in new[]{-1,1}){
-                float x=side<0?-3.25f:3.08f;
-                Decor("Menu poster mount",PrimitiveType.Cube,new Vector3(x,1.37f,1.94f),new Vector3(.77f,.87f,.045f),elm);
-                Decor("Printed menu paper",PrimitiveType.Cube,new Vector3(x,1.37f,1.91f),new Vector3(.72f,.81f,.025f),paper);
-                SignText(side<0?"HOUSE SPECIAL":"WOK KITCHEN",new Vector3(x,1.65f,1.88f),.024f,cinnabar);
-                Decor("Printed bowl illustration",PrimitiveType.Sphere,new Vector3(x,1.34f,1.875f),new Vector3(.38f,.15f,.014f),cinnabar);
-                for(int i=-1;i<=1;i++){var steam=Decor("Ink steam stroke",PrimitiveType.Cube,new Vector3(x+i*.074f,1.47f,1.87f),new Vector3(.014f,.082f,.01f),gold);steam.transform.localRotation=Quaternion.Euler(0,0,i*13);}
-                SignText(side<0?"EGG FRIED RICE":"FRESH TO ORDER",new Vector3(x,1.11f,1.87f),.021f,ink);
-            }
-            // Bamboo steamers and condiment bottles anchor the service end.
-            
-            for(int i=0;i<3;i++){
-                var at=prep+new Vector3(-.82f+i*.15f,.11f,.31f);
-                Decor("Soy cruet",PrimitiveType.Cylinder,at,new Vector3(.10f,.11f,.10f),ink);
-                Decor("Printed bottle band",PrimitiveType.Cylinder,at,new Vector3(.105f,.04f,.105f),i==0?cinnabar:paper);
-                Decor("Bottle neck",PrimitiveType.Cylinder,at+Vector3.up*.14f,new Vector3(.045f,.04f,.045f),gold);
-            }
-            for(int i=0;i<7;i++){
-                var stalk=Decor("Scallion bunch",PrimitiveType.Cylinder,prep+new Vector3(.40f+i*.022f,.048f,.18f),new Vector3(.018f,.12f,.018f),new Color(.18f,.42f,.17f));
-                stalk.transform.localRotation=Quaternion.Euler(78,0,i*2);
-            }
+        Color timber=new Color(.47f,.22f,.12f), porcelain=new Color(.94f,.87f,.72f), gilt=new Color(.78f,.52f,.18f);
+        GameObject Panel(string n,Vector3 p,Vector3 size,Color c,string pattern=null){
+            var o=Decor(n,PrimitiveType.Cube,p,size,c);
+            if(pattern!=null)Skin(o,pattern);
+            return o;
+        }
+        void Skin(GameObject o,string pattern){
+            var r=o.GetComponent<Renderer>();r.SetPropertyBlock(null);
+            var m=new Material(Shader.Find("Universal Render Pipeline/Lit"));m.mainTexture=Resources.Load<Texture2D>("ChineseModels/"+pattern);m.SetFloat("_Smoothness",.32f);r.sharedMaterial=m;
         }
         void DressKitchen(){
-            HouseDetails();
-            Color jade=new Color(.17f,.32f,.29f), walnut=new Color(.30f,.15f,.09f), brass=new Color(.79f,.52f,.22f);
-            Color ivory=new Color(.93f,.87f,.71f), steel=new Color(.30f,.32f,.31f);
-            // Narrow reveals separate the glaze tiles; all dressing is non-interactive.
-            for(int y=0;y<8;y++)for(int x=0;x<25;x++){
-                float offset=(y%2)*.16f;
-                Decor("Glazed backsplash tile",PrimitiveType.Cube,new Vector3(-4.12f+x*.33f+offset,.87f+y*.155f,2.65f),new Vector3(.323f,.149f,.036f),Color.Lerp(ivory,new Color(.61f,.69f,.59f),((x*7+y*3)%9)/18f));
+                        foreach(float px in new[]{-2f,.25f,2.6f}){
+                var lamp=new GameObject("Warm work light");lamp.transform.SetParent(transform,false);lamp.transform.localPosition=new Vector3(px,2.58f,.63f);
+                var l=lamp.AddComponent<Light>();l.type=LightType.Point;l.range=4.6f;l.intensity=2.2f;l.color=new Color(1,.85f,.66f);
             }
-            foreach(float x in new[]{-3.45f,2.75f}){
-                Decor("Walnut wall cabinet",PrimitiveType.Cube,new Vector3(x,2.24f,2.47f),new Vector3(1.75f,1.0f,.32f),walnut);
-                for(int j=0;j<3;j++){
-                    float cx=x+(j-1)*.55f;
-                    Decor("Recessed lacquer panel",PrimitiveType.Cube,new Vector3(cx,2.24f,2.29f),new Vector3(.50f,.86f,.06f),jade);
-                    for(int k=-1;k<=1;k++)Decor("Timber lattice",PrimitiveType.Cube,new Vector3(cx+k*.12f,2.34f,2.25f),new Vector3(.021f,.54f,.025f),brass);
-                    Decor("Lattice crossbar",PrimitiveType.Cube,new Vector3(cx,2.41f,2.24f),new Vector3(.47f,.028f,.02f),brass);
-                    Decor("Cabinet pull",PrimitiveType.Sphere,new Vector3(cx,1.96f,2.23f),Vector3.one*.048f,brass);
+            Panel("Plaster rear wall",new Vector3(.1f,1.57f,2.5f),new Vector3(7.8f,3.14f,.1f),porcelain);
+            for(int ix=0;ix<12;ix++)for(int iz=0;iz<12;iz++)
+                Panel("Sandstone floor tile",new Vector3(-3.8f+ix*.66f,.007f,-5.0f+iz*.64f),new Vector3(.655f,.012f,.635f),Color.Lerp(porcelain,Color.white,((ix+iz)%3)*.055f));
+            for(int k=0;k<5;k++){
+                var v=new Vector3(-3.1f+.05f*k,.62f,.94f);
+                Decor("Bamboo cane",PrimitiveType.Cylinder,v,new Vector3(.025f,.54f,.025f),new Color(.35f,.42f,.15f));
+                for(int j=0;j<4;j++){var leaf=Decor("Bamboo leaf",PrimitiveType.Sphere,v+new Vector3((j%2-.5f)*.13f,j*.12f,0),new Vector3(.22f,.042f,.06f),new Color(.19f,.38f,.12f));leaf.transform.localRotation=Quaternion.Euler(0,k*22,j%2==0?30:-30);}
+            }
+            Vessel("Bamboo planter",new Vector3(-3.02f,0,.94f),.23f,.35f,timber);
+            PlaceAsset("Range",new Vector3(0,.01f,1.55f),new Vector3(1.96f,1.11f,.94f));
+            PlaceAsset("Wok",wok,new Vector3(.82f,.18f,.56f));
+            Counter(new Vector3(-2,.92f,1.58f),new Vector3(2.08f,.14f,.84f));
+            Counter(new Vector3(1.56f,.92f,1.55f),new Vector3(1.12f,.14f,.85f));
+            Counter(new Vector3(2,.92f,.55f),new Vector3(.92f,.14f,1.35f));
+            PlaceAsset("Steamer",new Vector3(-2.65f,.94f,1.5f),new Vector3(.44f,.36f,.44f));
+            PlaceAsset("Steamer",new Vector3(-2.15f,.94f,1.5f),new Vector3(.39f,.26f,.39f));
+            for(int i=0;i<3;i++){
+                Vector3 p=new Vector3(-1.86f+i*.27f,1.08f,1.81f);
+                var jar=Decor("Floral ginger jar",PrimitiveType.Sphere,p,new Vector3(.23f,.28f,.23f),porcelain);Skin(jar,"Cobalt");
+                var lid=Decor("Porcelain lid",PrimitiveType.Sphere,p+Vector3.up*.14f,new Vector3(.17f,.07f,.17f),porcelain);Skin(lid,"Cobalt");
+            }
+            for(int j=0;j<9;j++)for(int i=0;i<12;i++)
+                Panel("Ivory glazed tile",new Vector3(-1.56f+i*.28f,.79f+j*.16f,2.18f),new Vector3(.276f,.156f,.035f),Color.Lerp(porcelain,Color.white,(i+j)%3*.09f));
+            for(int i=0;i<3;i++){
+                float x=-3.18f+i*.95f;
+                Panel("Carved screen surround",new Vector3(x,1.85f,2.32f),new Vector3(.93f,2.72f,.17f),timber,"Rosewood");
+                if(i==1){var med=Decor("Brass wok emblem",PrimitiveType.Sphere,new Vector3(x,1.99f,2.16f),new Vector3(.57f,.43f,.11f),gilt);
+                    Panel("Emblem handle",new Vector3(x+.29f,2.21f,2.15f),new Vector3(.08f,.35f,.06f),gilt).transform.localRotation=Quaternion.Euler(0,0,-40);continue;}
+                Panel("Rice paper screen",new Vector3(x,1.85f,2.21f),new Vector3(.75f,2.22f,.03f),porcelain);
+                for(int u=-1;u<=1;u++)for(int v=0;v<5;v++){
+                    float px=x+u*.23f,py=.96f+v*.42f;
+                    Panel("Lattice vertical",new Vector3(px,py,2.18f),new Vector3(.026f,.41f,.028f),timber);
+                    Panel("Lattice return",new Vector3(px+.055f,py+.14f,2.17f),new Vector3(.13f,.025f,.03f),timber);
+                    Panel("Lattice key",new Vector3(px+.11f,py+.06f,2.17f),new Vector3(.025f,.18f,.03f),timber);
                 }
             }
-            Decor("Hood chimney",PrimitiveType.Cube,new Vector3(0,2.74f,2.25f),new Vector3(.54f,.81f,.39f),steel);
-            Decor("Extraction hood",PrimitiveType.Cube,new Vector3(0,2.38f,2.16f),new Vector3(1.48f,.25f,.72f),steel);
-            Decor("Brass hood lip",PrimitiveType.Cube,new Vector3(0,2.26f,1.80f),new Vector3(1.5f,.045f,.045f),brass);
-            for(int i=0;i<12;i++)Decor("Vent grille",PrimitiveType.Cube,new Vector3(-.56f+i*.10f,2.37f,1.79f),new Vector3(.048f,.095f,.014f),walnut);
-            foreach(float x in new[]{-2.18f,2.12f}){
-                Decor("Spice shelf",PrimitiveType.Cube,new Vector3(x,1.46f,2.18f),new Vector3(1.20f,.065f,.34f),walnut);
-                for(int i=0;i<4;i++){
-                    float px=x-.43f+i*.28f;Color col=i%2==0?ivory:jade;
-                    Decor("Ceramic spice jar",PrimitiveType.Cylinder,new Vector3(px,1.61f,2.15f),new Vector3(.18f,.115f,.18f),col);
-                    Decor("Jar lid",PrimitiveType.Cylinder,new Vector3(px,1.74f,2.15f),new Vector3(.19f,.022f,.19f),brass);
-                }
+            Panel("Exposed lintel",new Vector3(0,3.1f,2.3f),new Vector3(7.9f,.17f,.24f),timber,"Rosewood");
+            Panel("Steel exhaust flue",new Vector3(0,2.65f,2.04f),new Vector3(.43f,.85f,.39f),Color.gray);
+            for(int k=0;k<12;k++)Panel("Tapered extractor",new Vector3(0,2.21f+k*.024f,1.99f),new Vector3(1.35f-k*.074f,.026f,.62f-k*.024f),Color.gray);
+            foreach(float x in new[]{-1.12f,-.75f,.77f,1.16f}){
+                Panel("Lantern hanger",new Vector3(x,2.84f,1.97f),new Vector3(.027f,.38f,.029f),gilt);
+                for(int k=0;k<12;k++){float angle=k*30*Mathf.Deg2Rad;Decor("Silk lantern rib",PrimitiveType.Sphere,new Vector3(x+.064f*Mathf.Cos(angle),2.60f,1.97f+.064f*Mathf.Sin(angle)),new Vector3(.14f,.25f,.14f),new Color(.88f,.19f,.055f));}
+                Decor("Lantern tassel",PrimitiveType.Cylinder,new Vector3(x,2.42f,1.97f),new Vector3(.025f,.06f,.025f),gilt);
             }
-            for(int i=0;i<4;i++){
-                float px=-1.42f+i*.20f;
-                Decor("Utensil shaft",PrimitiveType.Cube,new Vector3(px,1.65f,2.11f),new Vector3(.026f,.34f,.028f),brass);
-                Decor("Hanging ladle",PrimitiveType.Sphere,new Vector3(px,1.46f,2.10f),new Vector3(.12f,.14f,.055f),steel);
-            }
-            Decor("Utensil rail",PrimitiveType.Cube,new Vector3(-1.12f,1.83f,2.12f),new Vector3(.88f,.032f,.04f),walnut);
-            for(int i=0;i<5;i++)Vessel("Stacked porcelain",pass+new Vector3(.49f,i*.024f,.14f),.16f,.045f,ivory);
-            Decor("Cutting board",PrimitiveType.Cube,prep+new Vector3(0,.016f,0),new Vector3(1.48f,.035f,.54f),wood);
-            foreach(float x in new[]{-2f,0f,2f}){
-                var l=new GameObject("Warm task light");l.transform.SetParent(transform,false);l.transform.localPosition=new Vector3(x,2.6f,1.3f);
-                var bulb=l.AddComponent<Light>();bulb.type=LightType.Point;bulb.color=new Color(1,.76f,.48f);bulb.range=3.1f;bulb.intensity=1.6f;
-            }
+            Panel("Utensil rail",new Vector3(1.15f,1.87f,2.06f),new Vector3(.99f,.035f,.035f),timber);
+            for(int k=0;k<4;k++){float x=.78f+k*.24f;Panel("Ladle handle",new Vector3(x,1.69f,2.03f),new Vector3(.025f,.33f,.03f),Color.gray);
+                Decor("Ladle cup",PrimitiveType.Sphere,new Vector3(x,1.50f,2.01f),new Vector3(.15f,.15f,.055f),Color.gray);}
+            var green=new Color(.18f,.34f,.22f);
+            Panel("Green safety door",new Vector3(2.84f,1.1f,2.2f),new Vector3(.95f,2.2f,.10f),green);
+            Panel("Door glazing",new Vector3(2.84f,1.47f,2.13f),new Vector3(.69f,.83f,.025f),porcelain);
+            Panel("Panic bar",new Vector3(2.84f,.92f,2.09f),new Vector3(.79f,.056f,.08f),Color.gray);
+            Panel("Exit sign",new Vector3(2.84f,2.41f,2.16f),new Vector3(.65f,.24f,.05f),green);
+            SignText("EXIT",new Vector3(2.84f,2.41f,2.12f),.068f,Color.white);
+            Button("Safe exit",new Vector3(2.84f,.92f,2.01f),()=>Teleport(new Vector3(0,0,-4.85f)));
+            Decor("Extinguisher",PrimitiveType.Cylinder,new Vector3(2.18f,.38f,2.0f),new Vector3(.19f,.34f,.19f),Color.red);
+            Panel("Extinguisher lever",new Vector3(2.18f,.76f,2f),new Vector3(.17f,.04f,.06f),Color.black);
+            Panel("Emergency call box",new Vector3(3.51f,1.2f,2.10f),new Vector3(.28f,.43f,.15f),new Color(.67f,.08f,.04f));
+            SignText("999",new Vector3(3.51f,1.48f,2.02f),.035f,Color.red);
         }
         void Counter(Vector3 center,Vector3 size){
-            if(center==prep || center==wok){var surface=Shape("Worktop collider",PrimitiveType.Cube,center-Vector3.up*.07f,size,cream);surface.GetComponent<Renderer>().enabled=false;return;}
+            if(center==wok){var surface=Shape("Worktop collider",PrimitiveType.Cube,center-Vector3.up*.07f,size,cream);surface.GetComponent<Renderer>().enabled=false;return;}
             Shape("Worktop",PrimitiveType.Cube,center-Vector3.up*.07f,size,cream);
-            Shape("Vermilion lacquer front",PrimitiveType.Cube,center+new Vector3(0,-.48f,-size.z*.5f),new Vector3(size.x-.12f,.66f,.045f),new Color(.64f,.12f,.075f));
+            Shape("Vermilion lacquer front",PrimitiveType.Cube,center+new Vector3(0,-.48f,-size.z*.5f),new Vector3(size.x-.12f,.66f,.045f),timber);
             Shape("Brass cabinet rail",PrimitiveType.Cube,center+new Vector3(0,-.22f,-size.z*.5f-.03f),new Vector3(size.x-.19f,.024f,.025f),new Color(.89f,.65f,.29f));
-            for(int i=0;i<3;i++){float x=(i-1)*size.x/3f;Decor("Framed drawer",PrimitiveType.Cube,center+new Vector3(x,-.45f,-size.z*.5f-.032f),new Vector3(size.x/3f-.04f,.48f,.025f),new Color(.50f,.095f,.055f));Decor("Brass pull",PrimitiveType.Cube,center+new Vector3(x,-.29f,-size.z*.5f-.06f),new Vector3(.15f,.024f,.034f),new Color(.88f,.62f,.26f));}
-            if(center==prep || center==wok)return;
+            for(int i=0;i<3;i++){float x=(i-1)*size.x/3f;Decor("Framed drawer",PrimitiveType.Cube,center+new Vector3(x,-.45f,-size.z*.5f-.032f),new Vector3(size.x/3f-.04f,.48f,.025f),timber);Decor("Brass pull",PrimitiveType.Cube,center+new Vector3(x,-.29f,-size.z*.5f-.06f),new Vector3(.15f,.024f,.034f),new Color(.88f,.62f,.26f));}
+            if(center==wok)return;
             Shape("Cabinet",PrimitiveType.Cube,center-Vector3.up*.50f,new Vector3(size.x-.08f,.80f,size.z-.08f),wood);
         }
         void Prop(Act action,string name,Vector3 at,PrimitiveType shape,Vector3 size,Color color){
@@ -178,9 +160,6 @@ namespace Kitchen.Training
         void Start(){
             round=GetComponent<FriedRiceRound>();round.Feedback+=Feedback;
             Counter(prep,new Vector3(1.9f,.14f,.9f));Counter(wok,new Vector3(2.15f,.14f,.9f));Counter(pass,new Vector3(1.4f,.14f,.9f));
-            Shape("Lacquer backsplash",PrimitiveType.Cube,wok+new Vector3(0,.69f,.83f),new Vector3(3.6f,1.55f,.10f),new Color(.46f,.075f,.045f));
-            foreach(float height in new[]{.05f,1.38f}) Shape("Brass backsplash border",PrimitiveType.Cube,wok+new Vector3(0,height,.765f),new Vector3(3.45f,.025f,.018f),new Color(.93f,.68f,.32f));
-            foreach(float x in new[]{-1.4f,1.4f}){Shape("Red lantern",PrimitiveType.Sphere,wok+new Vector3(x,1.15f,.62f),new Vector3(.26f,.31f,.24f),new Color(.91f,.11f,.045f));Shape("Lantern tassel",PrimitiveType.Cylinder,wok+new Vector3(x,.93f,.62f),new Vector3(.028f,.075f,.028f),new Color(.88f,.59f,.17f));}
             DressKitchen();
 
             food=Shape("Wok contents",PrimitiveType.Sphere,wok+Vector3.up*.13f,new Vector3(.38f,.05f,.38f),Color.yellow);
@@ -231,6 +210,10 @@ namespace Kitchen.Training
         void Feedback(string msg){if(card){card.text=msg;messageUntil=Time.time+1.3f;}}
         void Update(){
             if(!card)return;
+            foreach(string key in new[]{"Retry","Next","Main menu","Move wok","Use water"}){
+                bool show=key=="Move wok"||key=="Use water"?round.Fire:round.Complete;
+                for(int i=0;i<transform.childCount;i++){var part=transform.GetChild(i);if(part.name==key && part.gameObject.activeSelf!=show)part.gameObject.SetActive(show);}
+            }
             eggMix.SetActive(round.Step>=2 && round.Step<=8);plated.SetActive(round.Step>=19);smoke.SetActive(round.Fire||round.Hazard);
             flame.SetActive(round.Fire);food.SetActive(round.Step>=8 && round.Step<18);
             if(round.Fire && !alarm.isPlaying)alarm.Play();if(!round.Fire && alarm.isPlaying)alarm.Stop();
@@ -250,6 +233,8 @@ namespace Kitchen.Training
         }
     }
 }
+
+
 
 
 
