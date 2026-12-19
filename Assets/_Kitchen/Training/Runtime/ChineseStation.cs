@@ -142,7 +142,7 @@ namespace Kitchen.Training
             Panel("Panic bar",new Vector3(2.84f,.92f,2.09f),new Vector3(.79f,.056f,.08f),Color.gray);
             Panel("Exit sign",new Vector3(2.84f,2.41f,2.16f),new Vector3(.65f,.24f,.05f),green);
             SignText("EXIT",new Vector3(2.84f,2.41f,2.12f),.068f,Color.white);
-            Button("Safe exit",new Vector3(2.84f,.92f,2.01f),()=>Teleport(new Vector3(0,0,-4.85f)));
+
             Decor("Extinguisher",PrimitiveType.Cylinder,new Vector3(2.18f,.38f,2.0f),new Vector3(.19f,.34f,.19f),Color.red);
             Panel("Extinguisher lever",new Vector3(2.18f,.76f,2f),new Vector3(.17f,.04f,.06f),Color.black);
             Panel("Emergency call box",new Vector3(3.51f,1.2f,2.10f),new Vector3(.28f,.43f,.15f),new Color(.67f,.08f,.04f));
@@ -182,11 +182,15 @@ namespace Kitchen.Training
             material.mainTexture=Resources.Load<Texture2D>("KitchenIcons/"+icon);r.sharedMaterial=material;
             g.AddComponent<XRSimpleInteractable>().selectEntered.AddListener(_=>click());
         }
-        void Start(){
-            round=GetComponent<FriedRiceRound>();round.Feedback+=Feedback;
+        public void BuildInterior(){
             Counter(prep,new Vector3(1.9f,.14f,.9f));Counter(wok,new Vector3(2.15f,.14f,.9f));Counter(pass,new Vector3(1.4f,.14f,.9f));
             DressKitchen();
+        }
+        void Start(){
+            round=GetComponent<FriedRiceRound>();round.Feedback+=Feedback;
+            if (!GetComponentInParent<KitchenLevel>().GetComponentInChildren<ChineseKitchenInterior>()) BuildInterior();
 
+            Button("Safe exit",new Vector3(2.84f,.92f,2.01f),()=>Teleport(new Vector3(0,0,-4.85f)));
             food=Shape("Wok contents",PrimitiveType.Sphere,wok+Vector3.up*.13f,new Vector3(.38f,.05f,.38f),Color.yellow);
             flame=Shape("Drill fire - second burner",PrimitiveType.Sphere,wok+new Vector3(.8f,.28f,0),new Vector3(.31f,.52f,.31f),new Color(1,.23f,.02f));
             alarm=gameObject.AddComponent<AudioSource>();alarm.loop=true;alarm.volume=.12f;

@@ -13,6 +13,7 @@ namespace Kitchen.Training
         [SerializeField] private UnityEvent onRoundStarted;
         [SerializeField] private UnityEvent onRoundEnded;
 
+        private GameObject template;
         public int LevelId => levelId;
         public string RoundId { get; private set; }
         public PlazaLevelRouter Router { get; private set; }
@@ -23,6 +24,11 @@ namespace Kitchen.Training
             transform.SetPositionAndRotation(room.position, room.rotation);
             Router = router;
             RoundId = Guid.NewGuid().ToString("N");
+            if (GetComponentInChildren<ChineseKitchenInterior>())
+            {
+                template = trainingContent;
+                trainingContent = Instantiate(template, transform);
+            }
             trainingContent.SetActive(true);
             onRoundStarted?.Invoke();
         }
@@ -31,7 +37,14 @@ namespace Kitchen.Training
         {
             onRoundEnded?.Invoke();
             trainingContent.SetActive(false);
+            if (template)
+            {
+                Destroy(trainingContent);
+                trainingContent = template;
+                template = null;
+            }
             Router = null;
         }
     }
 }
+

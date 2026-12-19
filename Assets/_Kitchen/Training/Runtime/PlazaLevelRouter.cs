@@ -14,6 +14,7 @@ namespace Kitchen.Training
         [SerializeField] private Transform plazaSpawn;
         [SerializeField] private KitchenPortal[] portals;
 
+        [SerializeField] private KitchenLevel residentChinese;
         private KitchenPortal desired;
         private KitchenPortal failed;
         private KitchenLevel active;
@@ -124,7 +125,13 @@ namespace Kitchen.Training
             loaded = default;
 
             var next = desired;
-            if (next && Application.CanStreamedLevelBeLoaded(next.ScenePath))
+            if (next && residentChinese && next.LevelId == residentChinese.LevelId)
+            {
+                active = residentChinese;
+                active.Begin(this, next.Room);
+                ActiveLevelChanged?.Invoke(active.LevelId);
+            }
+            else if (next && Application.CanStreamedLevelBeLoaded(next.ScenePath))
             {
                 yield return SceneManager.LoadSceneAsync(next.ScenePath, LoadSceneMode.Additive);
                 loaded = SceneManager.GetSceneByPath(next.ScenePath);
@@ -166,5 +173,6 @@ namespace Kitchen.Training
         }
     }
 }
+
 
 
