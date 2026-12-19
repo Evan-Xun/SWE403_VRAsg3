@@ -9,7 +9,10 @@ namespace Kitchen.Training
     public class ChineseStation : MonoBehaviour
     {
         FriedRiceRound round;
-        TextMesh card;
+        TextMesh prompt,shadow;
+        string transient;
+        readonly string[] instructions={"Crack the egg into the bowl","Whisk inside the bowl","Pick up the rice","Prepare the vegetables","Turn on the burner","Tilt the oil over the wok","Warn others and leave","Use the outdoor phone","Pour in the beaten egg","Add the rice","Add the vegetables","Stir left","Stir right","Stir left","Stir right","Finish the last stroke","Add seasoning","Turn off the burner","Bring the plate to the wok","Place the dish on the counter"};
+        GameObject cue; float whiskTravel; Vector3 lastWhisk; bool whiskInside;
         GameObject flame, food;
         AudioSource alarm;
         GameObject plated, eggMix, smoke;
@@ -143,7 +146,7 @@ namespace Kitchen.Training
             Decor("Extinguisher",PrimitiveType.Cylinder,new Vector3(2.18f,.38f,2.0f),new Vector3(.19f,.34f,.19f),Color.red);
             Panel("Extinguisher lever",new Vector3(2.18f,.76f,2f),new Vector3(.17f,.04f,.06f),Color.black);
             Panel("Emergency call box",new Vector3(3.51f,1.2f,2.10f),new Vector3(.28f,.43f,.15f),new Color(.67f,.08f,.04f));
-            SignText("999",new Vector3(3.51f,1.48f,2.02f),.035f,Color.red);
+            
         }
         void Counter(Vector3 center,Vector3 size){
             if(center==wok){var surface=Shape("Worktop collider",PrimitiveType.Cube,center-Vector3.up*.07f,size,cream);surface.GetComponent<Renderer>().enabled=false;return;}
@@ -157,14 +160,27 @@ namespace Kitchen.Training
         void Prop(Act action,string name,Vector3 at,PrimitiveType shape,Vector3 size,Color color){
             var g=Shape(name,shape,at,size,color);var rb=g.AddComponent<Rigidbody>();rb.mass=.18f;
             if(action==Act.BeatEgg || action==Act.StirLeft){var visual=PlaceAsset(action==Act.BeatEgg?"WireWhisk":"Turner",at,new Vector3(.09f,.24f,.065f));visual.transform.SetParent(g.transform,true);g.GetComponent<Renderer>().enabled=false;}
+            if(action==Act.RiceIntoWok || action==Act.VegetablesIntoWok){
+                g.GetComponent<Renderer>().enabled=false;
+                var dish=Vessel("Ingredient dish",at-Vector3.up*.035f,.095f,.055f,porcelain);dish.transform.SetParent(g.transform,true);
+                for(int i=0;i<36;i++){
+                    float angle=i*2.39996f,radius=.065f*Mathf.Sqrt(i/36f);
+                    var pos=at+new Vector3(radius*Mathf.Cos(angle),.021f-.014f*i/36f,radius*Mathf.Sin(angle));
+                    var grain=Decor("Ingredient",action==Act.RiceIntoWok?PrimitiveType.Sphere:PrimitiveType.Cube,pos,action==Act.RiceIntoWok?new Vector3(.019f,.009f,.011f):Vector3.one*.019f,action==Act.RiceIntoWok?cream:i%3==0?new Color(.89f,.40f,.08f):new Color(.28f,.51f,.14f));
+                    grain.transform.SetParent(g.transform,true);
+                }
+            }
             var grab=g.AddComponent<XRGrabInteractable>();
             
             tools.Add(new Tool{obj=g,grab=grab,action=action,home=at});
         }
         void Button(string title,Vector3 at,System.Action click){
-            var g=Shape(title,PrimitiveType.Cube,at,new Vector3(.48f,.19f,.10f),new Color(.15f,.30f,.27f));
+            string icon=title switch {"Heat ON"=>"on","Heat OFF"=>"off","Reset pan"=>"reset","Move wok"=>"pan","Use water"=>"water","Warn / evacuate"=>"alert","Simulate 999"=>"call","Prep station"=>"prep","Safe exit"=>"exit","Main menu"=>"home","Retry"=>"retry","Next"=>"next",_=>"prep"};
+            var g=Shape(title,PrimitiveType.Cube,at,new Vector3(.145f,.145f,.035f),Color.white);
+            var r=g.GetComponent<Renderer>();r.SetPropertyBlock(null);
+            var material=new Material(Resources.Load<Shader>("ChineseModels/GlazedSurface"));
+            material.mainTexture=Resources.Load<Texture2D>("KitchenIcons/"+icon);r.sharedMaterial=material;
             g.AddComponent<XRSimpleInteractable>().selectEntered.AddListener(_=>click());
-            Label(title,at+Vector3.back*.06f,.022f);
         }
         void Start(){
             round=GetComponent<FriedRiceRound>();round.Feedback+=Feedback;
@@ -205,20 +221,38 @@ namespace Kitchen.Training
             smoke=Shape("Simulated smoke",PrimitiveType.Sphere,wok+Vector3.up*.58f,new Vector3(.20f,.40f,.20f),Color.gray);
             smoke.GetComponent<Collider>().enabled=false;
             Button("Main menu",pass+new Vector3(.73f,.40f,.3f),()=>{if(confirmExit)level.Router.ReturnToPlaza();else{confirmExit=true;Feedback("Press Main menu again to leave");}});
-            Button("Practice bowl",prep+new Vector3(0,.48f,.32f),()=>Feedback("Grip the yellow bowl, release to place it."));
+            
             
             Button("Retry",pass+new Vector3(-.40f,.40f,.3f),()=>level.Router.RetryCurrent());
             Button("Next",pass+new Vector3(.18f,.40f,.3f),()=>{if(round.Complete)level.Router.GoToNextEntrance();});
-            card=Label("",wok+new Vector3(0,1.05f,.55f),.048f);
+            prompt=Label("",Vector3.zero,.020f);prompt.color=new Color(1,.95f,.81f);prompt.fontStyle=FontStyle.Bold;
+            shadow=Label("",Vector3.zero,.020f);shadow.fontStyle=FontStyle.Bold;shadow.color=new Color(.17f,.10f,.055f);
+            cue=Decor("Next target marker",PrimitiveType.Sphere,prep,Vector3.one*.038f,Color.yellow);
         }
         void Teleport(Vector3 at){
             var mover=FindFirstObjectByType<PlazaLocomotion>();if(!mover)return;
             var marker=new GameObject("Teleport destination");marker.transform.SetParent(transform,false);
             marker.transform.localPosition=new Vector3(at.x,0,at.z);mover.PlaceAt(marker.transform);Destroy(marker);
         }
-        void Feedback(string msg){if(card){card.text=msg;messageUntil=Time.time+1.3f;}}
+        void Feedback(string msg){transient=msg.StartsWith("Check")?"Try the highlighted step":msg;messageUntil=(msg.StartsWith("Check")||msg.StartsWith("Press")||msg.StartsWith("Switch off only"))?Time.time+1.4f:0;}
+        readonly int[] targetTool={0,1,3,4,-1,5,-1,-1,2,3,4,6,6,6,6,6,7,-1,8,8};
         void Update(){
-            if(!card)return;
+            if(!cue)return;
+            int index=round.Complete?-1:targetTool[round.Step];
+            Transform guideTarget=index>=0?tools[index].obj.transform:null;
+            if(round.Hazard || !guideTarget){
+                string key=round.Hazard?(round.Cooling?"Reset pan":"Heat OFF"):round.Complete?"Next":round.Step==4?"Heat ON":round.Step==6?"Warn / evacuate":round.Step==7?"Simulate 999":"Heat OFF";
+                guideTarget=transform.Find(key);
+            }
+            if(guideTarget)cue.transform.position=guideTarget.position+Vector3.up*(.14f+.02f*Mathf.Sin(Time.time*4));
+            cue.transform.localScale=Vector3.one*.023f;
+            prompt.text=Time.time<messageUntil?transient:round.Complete?$"{round.Stars} stars   •   {round.Score}/100":round.Hazard?round.Prompt:instructions[round.Step];
+            shadow.text=prompt.text;
+            prompt.transform.position=cue.transform.position+Vector3.up*.083f;
+            var eye=Camera.main;
+            if(eye){var direction=prompt.transform.position-eye.transform.position;if(direction.sqrMagnitude>.0001f)prompt.transform.rotation=Quaternion.LookRotation(direction,Vector3.up);}
+            else prompt.transform.rotation=transform.rotation;
+            shadow.transform.SetPositionAndRotation(prompt.transform.position+prompt.transform.TransformVector(new Vector3(.0018f,-.002f,.0012f)),prompt.transform.rotation);
             foreach(string key in new[]{"Retry","Next","Main menu","Move wok","Use water"}){
                 bool show=key=="Move wok"||key=="Use water"?round.Fire:round.Complete;
                 for(int i=0;i<transform.childCount;i++){var part=transform.GetChild(i);if(part.name==key && part.gameObject.activeSelf!=show)part.gameObject.SetActive(show);}
@@ -226,22 +260,29 @@ namespace Kitchen.Training
             eggMix.SetActive(round.Step>=2 && round.Step<=8);plated.SetActive(round.Step>=19);smoke.SetActive(round.Fire||round.Hazard);
             flame.SetActive(round.Fire);food.SetActive(round.Step>=8 && round.Step<18);
             if(round.Fire && !alarm.isPlaying)alarm.Play();if(!round.Fire && alarm.isPlaying)alarm.Stop();
-            if(Time.time>messageUntil)card.text=round.Complete?"Completed  "+round.Stars+" stars\nCooking "+round.CookingScore+"/40   Safety "+round.SafetyScore+"/60":round.Prompt;
+
             foreach(var t in tools){
-                var p=t.obj.transform.localPosition;
+                var p=transform.InverseTransformPoint(t.obj.transform.position);
                 if(!t.grab.isSelected){t.zone=-1;if(p.y<.25f){t.obj.GetComponent<Rigidbody>().position=transform.TransformPoint(t.home);t.obj.GetComponent<Rigidbody>().linearVelocity=Vector3.zero;}continue;}
                 Act a=t.action; Vector3 target=wok;int zone=0;
-                if(a==Act.CrackEgg || a==Act.BeatEgg)target=tools[2].obj.transform.localPosition;
+                if(a==Act.CrackEgg || a==Act.BeatEgg)target=transform.InverseTransformPoint(tools[2].obj.transform.position);
                 if(round.Step==2 && a==Act.RiceIntoWok){a=Act.PrepareRice;target=t.home;}
                 if(round.Step==3 && a==Act.VegetablesIntoWok){a=Act.PrepareVegetables;target=t.home;}
                 if(a==Act.StirLeft){zone=p.x<wok.x-.045f?1:p.x>wok.x+.045f?2:-1;if(zone==2)a=Act.StirRight;}
                 if(a==Act.Plate && round.Step==19){a=Act.Deliver;target=pass;}
                 if(Vector3.Distance(p,target)> .40f || (a==Act.AddOil && Vector3.Angle(t.obj.transform.up,Vector3.up)<35f))zone=-1;
+                if(a==Act.BeatEgg && round.Step==1){
+                    if(zone<0){whiskInside=false;whiskTravel=0;continue;}
+                    if(whiskInside)whiskTravel+=Mathf.Min(Vector3.Distance(lastWhisk,p),.05f);
+                    lastWhisk=p;whiskInside=true;if(whiskTravel<.18f)continue;whiskTravel=0;whiskInside=false;
+                }
                 if(zone>=0 && zone!=t.zone)round.TryAction(a);t.zone=zone;
             }
         }
     }
 }
+
+
 
 
 
