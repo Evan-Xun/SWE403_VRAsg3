@@ -5,6 +5,8 @@ using UnityEngine.SceneManagement;
 
 namespace Kitchen.Training
 {
+    public enum PlazaScreen { Welcome, Exploring, Paused, Doorway, ConfirmExit }
+
     /// <summary>Keeps the plaza and player loaded while the selected training module changes.</summary>
     [DisallowMultipleComponent]
     public sealed class PlazaLevelRouter : MonoBehaviour
@@ -20,16 +22,67 @@ namespace Kitchen.Training
         private Scene loaded;
         private bool transitioning;
         private bool retry;
+        private bool wasInside;
+        private Pose lastInside;
+        private bool hasInsidePose;
+        private PlazaScreen exitReturnScreen;
+        private PlazaControllerInput[] controllers;
+        private bool clockPaused;
+        private float runningTimeScale;
+        private bool audioWasPaused;
 
         public KitchenLevel ActiveLevel => active;
         public int ActiveLevelId => active != null ? active.LevelId : 0;
         public bool CanAdvance => active != null && FindPortal(active.LevelId + 1) != null;
+        public PlazaScreen Screen { get; private set; } = PlazaScreen.Welcome;
+        public bool IsGameplayBlocked => Screen != PlazaScreen.Exploring;
         public event Action<int> ActiveLevelChanged;
+        public event Action<PlazaScreen> ScreenChanged;
+
+        private void Start()
+        {
+            controllers = locomotion.GetComponentsInChildren<PlazaControllerInput>(true);
+            var ui = gameObject.AddComponent<PlazaSessionPanel>();
+            ui.Initialize(this, head.GetComponent<Camera>());
+            SetScreen(PlazaScreen.Welcome);
+#if UNITY_EDITOR
+            if (!Application.isBatchMode && locomotion.TryGetComponent<Unity.XR.CoreUtils.XROrigin>(out var rig))
+                gameObject.AddComponent<PlazaDesktopXr>().Initialize(this, rig);
+#endif
+        }
+
+        private void OnDisable()
+        {
+            RestoreClock();
+            if (locomotion) locomotion.ControlsEnabled = true;
+            if (controllers == null) return;
+            foreach (var controller in controllers)
+                if (controller) controller.SetWorldInteractionEnabled(true);
+        }
 
         private void Update()
         {
-            if (!head) return;
+            if (!head || IsGameplayBlocked || transitioning) return;
             Vector3 at = head.position;
+            if (active)
+            {
+                var room = FindPortal(active.LevelId);
+                bool inside = room.IsInside(at) && !room.HasReachedExit(at);
+                if (inside)
+                {
+                    wasInside = true;
+                    hasInsidePose = true;
+                    lastInside = new Pose(new Vector3(at.x, locomotion.transform.position.y, at.z),
+                        locomotion.transform.rotation);
+                }
+                else if (wasInside || !room.IsAtEntrance(at))
+                {
+                    SetScreen(PlazaScreen.Doorway);
+                    return;
+                }
+                if (retry) StartCoroutine(ChangeModule());
+                return;
+            }
             KitchenPortal destination = null;
             if (desired && desired.IsInside(at))
             {
@@ -39,7 +92,7 @@ namespace Kitchen.Training
             {
                 foreach (var portal in portals)
                 {
-                    if (portal && portal.IsAtEntrance(at))
+                    if (portal && portal.CanEnterAt(at))
                     {
                         destination = portal;
                         break;
@@ -54,36 +107,105 @@ namespace Kitchen.Training
                 retry = false;
             }
 
-            if (!transitioning && (((!desired || desired != failed) && !IsCurrent(desired)) || retry))
+            if (desired && desired != failed)
                 StartCoroutine(ChangeModule());
+        }
+
+        internal void StartExploring()
+        {
+            if (Screen != PlazaScreen.Welcome) return;
+            SetScreen(PlazaScreen.Exploring);
+        }
+
+        internal void Pause()
+        {
+            if (!active || transitioning || (Screen != PlazaScreen.Exploring && Screen != PlazaScreen.Doorway)) return;
+            SetScreen(PlazaScreen.Paused);
+        }
+
+        internal void Resume()
+        {
+            if (!active || (Screen != PlazaScreen.Paused && Screen != PlazaScreen.Doorway)) return;
+            var portal = FindPortal(active.LevelId);
+            if (portal.HasReachedExit(head.position) ||
+                !portal.IsInside(head.position) && (wasInside || !portal.IsAtEntrance(head.position)))
+            {
+                if (hasInsidePose) locomotion.PlaceAt(lastInside.position, lastInside.rotation);
+                else locomotion.PlaceAt(portal.ResumePoint(locomotion.transform.position.y), portal.Room.rotation);
+            }
+            SetScreen(PlazaScreen.Exploring);
+        }
+
+        internal void RequestExit()
+        {
+            if (!active || transitioning || Screen == PlazaScreen.ConfirmExit) return;
+            exitReturnScreen = Screen;
+            SetScreen(PlazaScreen.ConfirmExit);
+        }
+
+        internal void CancelExit()
+        {
+            if (Screen == PlazaScreen.ConfirmExit) SetScreen(exitReturnScreen);
+        }
+
+        private void SetScreen(PlazaScreen screen)
+        {
+            Screen = screen;
+            bool allowWorldInput = !IsGameplayBlocked;
+            locomotion.ControlsEnabled = allowWorldInput;
+            if (screen != PlazaScreen.Exploring && screen != PlazaScreen.Welcome)
+            {
+                if (!clockPaused)
+                {
+                    runningTimeScale = Time.timeScale;
+                    audioWasPaused = AudioListener.pause;
+                    clockPaused = true;
+                    Time.timeScale = 0f;
+                    AudioListener.pause = true;
+                }
+            }
+            else RestoreClock();
+            foreach (var controller in controllers) controller.SetWorldInteractionEnabled(allowWorldInput);
+            ScreenChanged?.Invoke(screen);
+        }
+
+        private void RestoreClock()
+        {
+            if (!clockPaused) return;
+            Time.timeScale = runningTimeScale;
+            AudioListener.pause = audioWasPaused;
+            clockPaused = false;
         }
 
         public bool RetryCurrent()
         {
-            if (!active || transitioning || !desired || active.LevelId != desired.LevelId) return false;
+            if (!active || IsGameplayBlocked || transitioning || !desired || active.LevelId != desired.LevelId) return false;
             retry = true;
             return true;
         }
 
-        /// <summary>For a confirmed return action on the team's results panel.</summary>
+        /// <summary>Ends the current round after the player confirms exit.</summary>
         public void ReturnToPlaza()
         {
             if (locomotion && plazaSpawn) locomotion.PlaceAt(plazaSpawn);
             desired = null;
             retry = false;
             failed = null;
+            if (Screen != PlazaScreen.Welcome) SetScreen(PlazaScreen.Exploring);
+            if (active && !transitioning) StartCoroutine(ChangeModule());
         }
 
         /// <summary>Moves to the next door. The player still walks through it to start the next level.</summary>
         public bool GoToNextEntrance()
         {
-            if (!active || transitioning || !locomotion) return false;
+            if (!active || IsGameplayBlocked || transitioning || !locomotion) return false;
             var next = FindPortal(active.LevelId + 1);
             if (!next || !next.Approach) return false;
             locomotion.PlaceAt(next.Approach);
             desired = null;
             retry = false;
             failed = null;
+            StartCoroutine(ChangeModule());
             return true;
         }
 
@@ -92,11 +214,6 @@ namespace Kitchen.Training
             foreach (var portal in portals)
                 if (portal && portal.LevelId == id) return portal;
             return null;
-        }
-
-        private bool IsCurrent(KitchenPortal destination)
-        {
-            return destination ? active && active.LevelId == destination.LevelId : !active;
         }
 
         private IEnumerator ChangeModule()
@@ -108,6 +225,8 @@ namespace Kitchen.Training
             {
                 var previous = active;
                 active = null;
+                wasInside = false;
+                hasInsidePose = false;
                 previous.End();
                 ActiveLevelChanged?.Invoke(0);
             }
@@ -126,6 +245,11 @@ namespace Kitchen.Training
                     if (level && level.LevelId == next.LevelId)
                     {
                         active = level;
+                        wasInside = next.IsInside(head.position) && !next.HasReachedExit(head.position);
+                        hasInsidePose = wasInside;
+                        if (wasInside)
+                            lastInside = new Pose(new Vector3(head.position.x, locomotion.transform.position.y, head.position.z),
+                                locomotion.transform.rotation);
                         level.Begin(this, next.Room);
                         ActiveLevelChanged?.Invoke(level.LevelId);
                     }

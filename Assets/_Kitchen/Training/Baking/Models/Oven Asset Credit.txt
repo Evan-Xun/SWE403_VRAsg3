@@ -1,0 +1,7 @@
+Deck Oven by vinish.dev
+Source https://vinish.dev/free-3d-models/bakery
+License Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+
+Adapted for VR Culinary Academy. The original model was recolored.
+The front was opened to add baking chambers, and XR door controls were added in Unity.
