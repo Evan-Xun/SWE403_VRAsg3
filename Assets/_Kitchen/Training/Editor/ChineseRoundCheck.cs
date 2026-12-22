@@ -29,12 +29,16 @@ public static class ChineseRoundCheck
         var rig=GameObject.Find("Plaza XR Origin");
         if(!rig)throw new Exception("Missing plaza XR rig");
         var room=Array.Find(UnityEngine.Object.FindObjectsByType<KitchenPortal>(FindObjectsSortMode.None),p=>p.LevelId==1).Room;
-        EditorSceneManager.OpenScene("Assets/_Kitchen/Training/Levels/Chinese.unity",OpenSceneMode.Additive);
+        Require(UnityEngine.Object.FindFirstObjectByType<ChineseKitchenInterior>(), "Resident interior");
         var round=UnityEngine.Object.FindFirstObjectByType<FriedRiceRound>(FindObjectsInactive.Include);
         if(!round)throw new Exception("Missing round on Chinese scene");
         round.transform.root.SetPositionAndRotation(room.position,room.rotation);
         round.GetComponentInParent<KitchenLevel>(true).ContentRoot.gameObject.SetActive(true);
         var station=round.gameObject.AddComponent<ChineseStation>();typeof(ChineseStation).GetMethod("Start",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance).Invoke(station,null);
+        foreach(var id in new[]{"SoupLadle","ServingTongs","Colander","LiddedPot"}){
+            var prop = station.transform.Find(id);
+            Require(prop && prop.GetComponent<Rigidbody>() && prop.GetComponent<Collider>() && prop.GetComponent<UnityEngine.XR.Interaction.Toolkit.Interactables.XRGrabInteractable>(), id);
+        }
         Act[] path={Act.CrackEgg,Act.BeatEgg,Act.PrepareRice,Act.PrepareVegetables,Act.HeatOn,Act.AddOil,Act.Evacuate,Act.ReportOutside,Act.EggIntoWok,Act.RiceIntoWok,Act.VegetablesIntoWok,Act.StirLeft,Act.StirRight,Act.StirLeft,Act.StirRight,Act.StirLeft,Act.Season,Act.HeatOff,Act.Plate,Act.Deliver};
         foreach(var action in path){
             if(!round.TryAction(action))throw new Exception("Rejected "+action);
@@ -64,6 +68,7 @@ public static class ChineseRoundCheck
         Debug.Log("CHINESE_CHECK_PASS scene binding, station assembly, twenty-step completion, round reset and duplicate penalty.");
     }
 }
+
 
 
 

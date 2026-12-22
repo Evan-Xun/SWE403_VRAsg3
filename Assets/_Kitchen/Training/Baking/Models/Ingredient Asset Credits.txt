@@ -1,0 +1,14 @@
+Ingredient model sources and adaptations
+
+Glass Cookie Jar — Grab3D, CC0 1.0
+https://grab3d.com/models/props/cookie-jar/
+Adapted to flour and sugar canisters with separate wooden lids, flour/sugar fill and English labeling.
+
+Butter Dish — Vinish, CC BY 4.0
+https://vinish.dev/free-3d-models/tableware
+https://creativecommons.org/licenses/by/4.0/
+Adapted: separated butter block and slice into interactable meshes, placed the dish and coordinated the kitchen presentation.
+
+Single Hen Egg and Six Egg Carton — 3DAssets.dev, CC0 1.0
+https://3dassets.dev/packs/fresh-produce-and-groceries
+Adapted: separate individual eggs, warm eggshell colors and coordinated carton materials.

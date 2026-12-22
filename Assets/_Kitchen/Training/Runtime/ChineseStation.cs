@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.XR;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
 using Act = Kitchen.Training.FriedRiceRound.Action;
 
@@ -20,7 +22,7 @@ namespace Kitchen.Training
         readonly List<Tool> tools = new List<Tool>();
         Vector3 prep = new Vector3(-2,.92f,.5f), wok = new Vector3(0,.95f,1.55f), pass = new Vector3(2,.92f,-.7f);
         float messageUntil;
-        class Tool {public GameObject obj; public XRGrabInteractable grab; public Act action; public Vector3 home; public int zone=-1;}
+        class Tool {public GameObject obj; public XRGrabInteractable grab; public Act action; public Vector3 home; public bool passive; public int zone=-1;}
         static Color wood = new Color(.55f,.31f,.16f), cream=new Color(.96f,.86f,.69f);
         GameObject Shape(string name,PrimitiveType type,Vector3 pos,Vector3 scale,Color color){
             var g=GameObject.CreatePrimitive(type);g.name=name;g.transform.SetParent(transform,false);
@@ -174,12 +176,109 @@ namespace Kitchen.Training
             
             tools.Add(new Tool{obj=g,grab=grab,action=action,home=at});
         }
+        readonly Dictionary<GameObject, System.Action> desktopButtons = new Dictionary<GameObject, System.Action>();
+        Tool held;
+        Plane dragPlane;
+        Vector3 dragOffset;
+        bool wasKinematic;
+
+        void ReleaseTool(){
+            if(held == null) return;
+            var body = held.obj.GetComponent<Rigidbody>();
+            body.isKinematic = wasKinematic;
+            held.zone = -1;
+            held = null;
+        }
+
+        readonly List<GameObject> originals = new();
+        TrainingRoundPanel panel;
+        KitchenLevel owner;
+        bool resultsShown;
+
+        void OnDisable(){
+            ReleaseTool();
+            foreach(var original in originals) if(original) original.SetActive(true);
+            if(round) round.Feedback -= Feedback;
+        }
+
+        void AddUtensil(Transform interior, string id, bool stir = false)
+        {
+            var source = interior.Find(id);
+            if (!source) return;
+            var item = new GameObject(id);
+            item.transform.SetParent(transform, false);
+            var model = Instantiate(source, item.transform);
+            model.SetPositionAndRotation(source.position, source.rotation);
+            var renderers = model.GetComponentsInChildren<Renderer>();
+            var bounds = renderers[0].bounds;
+            foreach(var r in renderers) bounds.Encapsulate(r.bounds);
+            model.SetParent(transform, true);
+            item.transform.position = bounds.center;
+            model.SetParent(item.transform, true);
+            source.gameObject.SetActive(false);
+            originals.Add(source.gameObject);
+            var box = item.AddComponent<BoxCollider>();
+            var size = item.transform.InverseTransformVector(bounds.size);
+            box.size = new Vector3(Mathf.Abs(size.x), Mathf.Max(.055f, size.y), Mathf.Abs(size.z));
+            item.AddComponent<Rigidbody>().mass = .22f;
+            var grip = item.AddComponent<XRGrabInteractable>();
+            grip.useDynamicAttach = true;
+            tools.Add(new Tool { obj=item, grab=grip, home=item.transform.localPosition,
+                action=Act.StirLeft, passive=!stir });
+        }
+
+        void ReturnProps()
+        {
+            ReleaseTool();
+            foreach(var tool in tools)
+            {
+                if(tool.grab.isSelected) continue;
+                var rb = tool.obj.GetComponent<Rigidbody>();
+                rb.position = transform.TransformPoint(tool.home);
+                rb.rotation = transform.rotation;
+                if(!rb.isKinematic) { rb.linearVelocity = Vector3.zero; rb.angularVelocity = Vector3.zero; }
+                tool.zone = -1;
+            }
+        }
+
+        void HandleMouse(){
+            var mouse = Mouse.current;
+            var camera = Camera.main;
+            var headset = InputSystem.GetDevice<XRHMD>();
+            if (!Application.isFocused || mouse == null || !camera || (headset != null && headset.isTracked.isPressed)){
+                ReleaseTool();
+                return;
+            }
+            var ray = camera.ScreenPointToRay(mouse.position.ReadValue());
+            if(mouse.leftButton.wasPressedThisFrame && Physics.Raycast(ray, out var hit, 4f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)){
+                for(var node = hit.transform; node != null && node != transform; node = node.parent){
+                    if(desktopButtons.TryGetValue(node.gameObject, out var click)){ click(); return; }
+                    var tool = tools.Find(item => item.obj == node.gameObject);
+                    if(tool == null || tool.grab.isSelected) continue;
+                    held = tool;
+                    var body = tool.obj.GetComponent<Rigidbody>();
+                    wasKinematic = body.isKinematic;
+                    body.isKinematic = true;
+                    dragPlane = new Plane(Vector3.up, hit.point);
+                    dragOffset = tool.obj.transform.position - hit.point + Vector3.up * .10f;
+                    break;
+                }
+            }
+            if(held == null) return;
+            if(!mouse.leftButton.isPressed){ ReleaseTool(); return; }
+            if(dragPlane.Raycast(ray, out var distance) && distance <= 4.5f)
+                held.obj.transform.position = ray.GetPoint(distance) + dragOffset;
+            if(held.action == Act.AddOil)
+                held.obj.transform.localRotation = Quaternion.Euler(0,0,Keyboard.current != null && Keyboard.current.rKey.isPressed ? 55f : 0f);
+        }
+
         void Button(string title,Vector3 at,System.Action click){
             string icon=title switch {"Heat ON"=>"on","Heat OFF"=>"off","Reset pan"=>"reset","Move wok"=>"pan","Use water"=>"water","Warn / evacuate"=>"alert","Simulate 999"=>"call","Prep station"=>"prep","Safe exit"=>"exit","Main menu"=>"home","Retry"=>"retry","Next"=>"next",_=>"prep"};
             var g=Shape(title,PrimitiveType.Cube,at,new Vector3(.145f,.145f,.035f),Color.white);
             var r=g.GetComponent<Renderer>();r.SetPropertyBlock(null);
             var material=new Material(Resources.Load<Shader>("ChineseModels/GlazedSurface"));
             material.mainTexture=Resources.Load<Texture2D>("KitchenIcons/"+icon);r.sharedMaterial=material;
+            desktopButtons.Add(g,click);
             g.AddComponent<XRSimpleInteractable>().selectEntered.AddListener(_=>click());
         }
         public void BuildInterior(){
@@ -216,6 +315,16 @@ namespace Kitchen.Training
             Button("Prep station",new Vector3(-1,1.1f,-4.9f),()=>{if(!round.Fire)Teleport(prep+Vector3.back);});
             Button("Safe exit",wok+new Vector3(-1,.65f,.22f),()=>Teleport(new Vector3(0,0,-4.85f)));
             var level=GetComponentInParent<KitchenLevel>();
+            owner = level;
+            var interior = level.GetComponentInChildren<ChineseKitchenInterior>();
+            if(interior){
+                AddUtensil(interior.transform,"SoupLadle",true);
+                AddUtensil(interior.transform,"ServingTongs");
+                AddUtensil(interior.transform,"Colander");
+                AddUtensil(interior.transform,"LiddedPot");
+            }
+            panel = gameObject.AddComponent<TrainingRoundPanel>();
+            panel.Initialize(Camera.main, () => Feedback("Check the highlighted item"), ReturnProps, () => level.Router.RetryCurrent());
             eggMix=Shape("Beaten egg",PrimitiveType.Sphere,Vector3.zero,Vector3.one,Color.yellow);
             eggMix.GetComponent<Collider>().enabled=false;
             eggMix.transform.SetParent(tools[2].obj.transform,false);eggMix.transform.localPosition=Vector3.up*.8f;eggMix.transform.localScale=new Vector3(.84f,.24f,.84f);
@@ -241,7 +350,20 @@ namespace Kitchen.Training
         void Feedback(string msg){transient=msg.StartsWith("Check")?"Try the highlighted step":msg;messageUntil=(msg.StartsWith("Check")||msg.StartsWith("Press")||msg.StartsWith("Switch off only"))?Time.time+1.4f:0;}
         readonly int[] targetTool={0,1,3,4,-1,5,-1,-1,2,3,4,6,6,6,6,6,7,-1,8,8};
         void Update(){
-            if(!cue)return;
+            if(!cue || !owner || !owner.Router)return;
+            panel.SetVisible(!owner.Router.IsGameplayBlocked);
+            if(owner.Router.IsGameplayBlocked) { ReleaseTool(); return; }
+            HandleMouse();
+            if (!round.Complete)
+                panel.Show("Chinese Kitchen", $"Egg fried rice   {round.Step+1}/20", round.Hazard ? round.Prompt : instructions[round.Step],
+                    Time.time < messageUntil ? transient : "Grip utensils  •  Trigger controls");
+            else if(!resultsShown)
+            {
+                resultsShown = true;
+                panel.Results(true);
+                panel.Show("Chinese Kitchen", $"{round.Stars} stars  |  {round.Score}/100", $"Cooking {round.CookingScore}/40    Safety {round.SafetyScore}/60", "Training complete");
+                panel.SetActions(("Plaza", owner.Router.ReturnToPlaza), ("Retry", () => owner.Router.RetryCurrent()), ("Next", () => owner.Router.GoToNextEntrance()));
+            }
             int index=round.Complete?-1:targetTool[round.Step];
             Transform guideTarget=index>=0?tools[index].obj.transform:null;
             if(round.Hazard || !guideTarget){
@@ -267,7 +389,8 @@ namespace Kitchen.Training
 
             foreach(var t in tools){
                 var p=transform.InverseTransformPoint(t.obj.transform.position);
-                if(!t.grab.isSelected){t.zone=-1;if(p.y<.25f){t.obj.GetComponent<Rigidbody>().position=transform.TransformPoint(t.home);t.obj.GetComponent<Rigidbody>().linearVelocity=Vector3.zero;}continue;}
+                if(!t.grab.isSelected && t != held){t.zone=-1;if(p.y<.25f){t.obj.GetComponent<Rigidbody>().position=transform.TransformPoint(t.home);t.obj.GetComponent<Rigidbody>().linearVelocity=Vector3.zero;}continue;}
+                if(t.passive) continue;
                 Act a=t.action; Vector3 target=wok;int zone=0;
                 if(a==Act.CrackEgg || a==Act.BeatEgg)target=transform.InverseTransformPoint(tools[2].obj.transform.position);
                 if(round.Step==2 && a==Act.RiceIntoWok){a=Act.PrepareRice;target=t.home;}
@@ -280,7 +403,7 @@ namespace Kitchen.Training
                     if(whiskInside)whiskTravel+=Mathf.Min(Vector3.Distance(lastWhisk,p),.05f);
                     lastWhisk=p;whiskInside=true;if(whiskTravel<.18f)continue;whiskTravel=0;whiskInside=false;
                 }
-                if(zone>=0 && zone!=t.zone)round.TryAction(a);t.zone=zone;
+                if(zone>=0 && zone!=t.zone && (a!=Act.StirLeft && a!=Act.StirRight || round.Step>=11 && round.Step<=15))round.TryAction(a);t.zone=zone;
             }
         }
     }

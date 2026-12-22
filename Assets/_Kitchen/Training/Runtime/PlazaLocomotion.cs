@@ -17,6 +17,7 @@ namespace Kitchen.Training
         private CharacterController body;
         private float fallSpeed;
         private bool turnHeld;
+        public bool ControlsEnabled { get; internal set; } = true;
 
         private void Awake() => body = GetComponent<CharacterController>();
 
@@ -34,7 +35,7 @@ namespace Kitchen.Training
 
         private void Update()
         {
-            if (!head) return;
+            if (!head || !ControlsEnabled) return;
             float height = Mathf.Clamp(head.position.y - transform.position.y, 1.05f, 2.22f);
             Vector3 local = transform.InverseTransformPoint(head.position);
             body.height = height;
@@ -71,13 +72,19 @@ namespace Kitchen.Training
 
         public void PlaceAt(Transform destination)
         {
-            if (!destination || !head) return;
+            if (destination) PlaceAt(destination.position, destination.rotation);
+        }
+
+        internal void PlaceAt(Vector3 floorPosition, Quaternion orientation)
+        {
+            if (!head) return;
             if (!body) body = GetComponent<CharacterController>();
             body.enabled = false;
-            transform.rotation = destination.rotation;
+            transform.rotation = orientation;
             Vector3 eyeOffset = head.position - transform.position;
-            transform.position = destination.position - Vector3.ProjectOnPlane(eyeOffset, Vector3.up);
+            transform.position = floorPosition - Vector3.ProjectOnPlane(eyeOffset, Vector3.up);
             fallSpeed = 0f;
+            turnHeld = true;
             body.enabled = true;
             Physics.SyncTransforms();
         }

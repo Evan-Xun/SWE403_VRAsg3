@@ -20,7 +20,7 @@ namespace Kitchen.Training
 
         private void Show(int current)
         {
-            label.text = current == levelId ? "LEVEL ACTIVE   /   EXIT TO RETURN" : "WALK THROUGH THE DOOR";
+            label.text = current == levelId ? "LEVEL ACTIVE   /   PAUSE OR EXIT AT THE DOOR" : "WALK THROUGH THE DOOR";
         }
     }
 }

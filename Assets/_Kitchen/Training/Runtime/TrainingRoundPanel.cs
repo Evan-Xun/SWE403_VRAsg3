@@ -1,0 +1,109 @@
+using System;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace Kitchen.Training
+{
+    /// <summary>A shared, world-space step and results display for the three training modules.</summary>
+    public sealed class TrainingRoundPanel : MonoBehaviour
+    {
+        private Camera head;
+        private RectTransform canvas;
+        private Text heading, body, status, hint;
+        private Image headerBacking;
+        private Button[] actionButtons;
+        private Button helpButton, resetButton;
+        private bool confirmPending;
+        private Action confirmation;
+        private string lastHint;
+        private (string label, Action action)[] savedChoices = Array.Empty<(string, Action)>();
+
+        public void Initialize(Camera camera, Action help, Action reset, Action retry)
+        {
+            head = camera;
+            canvas = WarmTrainingUi.Canvas(transform, camera, "Training steps", new Vector2(660, 382), 20);
+            WarmTrainingUi.Frame(canvas, WarmTrainingUi.Paper);
+            headerBacking = WarmTrainingUi.Shape(canvas, "Recipe heading strip", new Vector2(0, 145),
+                new Vector2(604, 58), WarmTrainingUi.OrangeWash);
+            heading = WarmTrainingUi.Label(canvas, "Heading", new Vector2(0, 145), new Vector2(580, 51), 34, bold: true);
+            WarmTrainingUi.Shape(canvas, "Drill status strip", new Vector2(0, 96), new Vector2(450, 31), WarmTrainingUi.Sage);
+            status = WarmTrainingUi.Label(canvas, "Progress", new Vector2(0, 96), new Vector2(410, 30), 20, bold: true);
+            body = WarmTrainingUi.Label(canvas, "Instruction", new Vector2(0, 25), new Vector2(598, 106), 26);
+            body.alignment = TextAnchor.MiddleLeft;
+            hint = WarmTrainingUi.Label(canvas, "Feedback", new Vector2(0, -45), new Vector2(592, 37), 20, bold: true,
+                color: WarmTrainingUi.Spice);
+            actionButtons = new Button[3];
+            for (int i = 0; i < 3; i++)
+                actionButtons[i] = WarmTrainingUi.Button(canvas, "", new Vector2((i - 1) * 202, -96), new Vector2(188, 48), null, i == 0);
+            helpButton = WarmTrainingUi.Button(canvas, "Hint", new Vector2(-202, -151), new Vector2(188, 44), help);
+            resetButton = WarmTrainingUi.Button(canvas, "Return props", new Vector2(0, -151), new Vector2(188, 44), reset);
+            WarmTrainingUi.Button(canvas, "Retry", new Vector2(202, -151), new Vector2(188, 44),
+                () => Confirm("Restart this round?", retry));
+            SetActions();
+        }
+
+        private void LateUpdate()
+        {
+            if (!head || !canvas) return;
+            WarmTrainingUi.Place(canvas, head.transform, new Vector3(-.365f, .24f, 1.18f), .00106f);
+        }
+
+        public void SetVisible(bool visible)
+        {
+            if (canvas) canvas.gameObject.SetActive(visible);
+        }
+
+        public void Show(string title, string progress, string instruction, string feedback)
+        {
+            if (confirmPending) return;
+            heading.text = title;
+            headerBacking.color = title.StartsWith("C", StringComparison.Ordinal) ? WarmTrainingUi.Caramel : WarmTrainingUi.OrangeWash;
+            status.text = progress;
+            body.text = instruction;
+            hint.text = feedback;
+            lastHint = feedback;
+        }
+
+        public void SetActions(params (string label, Action action)[] choices)
+        {
+            savedChoices = choices;
+            if (confirmPending) return;
+            RenderActions(choices);
+        }
+
+        private void RenderActions((string label, Action action)[] choices)
+        {
+            for (int i = 0; i < actionButtons.Length; i++)
+            {
+                var button = actionButtons[i];
+                button.onClick.RemoveAllListeners();
+                bool shown = i < choices.Length;
+                button.gameObject.SetActive(shown);
+                if (!shown) continue;
+                var choice = choices[i];
+                button.GetComponentInChildren<Text>().text = choice.label;
+                button.onClick.AddListener(() => choice.action?.Invoke());
+            }
+        }
+
+        public void Results(bool shown)
+        {
+            helpButton.gameObject.SetActive(!shown);
+            resetButton.gameObject.SetActive(!shown);
+        }
+
+        private void Confirm(string text, Action action)
+        {
+            if (confirmPending) return;
+            confirmation = action;
+            confirmPending = true;
+            RenderActions(new (string, Action)[]
+            {
+                ("Confirm", () => { var callback = confirmation; confirmPending = false; confirmation = null; callback?.Invoke(); }),
+                ("Cancel", () => { confirmPending = false; confirmation = null; hint.text = lastHint; RenderActions(savedChoices); })
+            });
+            hint.text = text;
+        }
+
+    }
+}

@@ -1,0 +1,13 @@
+Bakery sheet tray and pedal waste bin — 3DAssets.dev, CC0 1.0 Universal.
+https://3dassets.dev/assets/restaurant-kitchen-and-dining-sheet-tray-a0b113db
+https://3dassets.dev/assets/dental-practice-and-surgery-pedal-waste-bin-5ba4c7fc
+
+Quilted oven mitts, single-lever faucet and rolling pin — Grab3D, CC0 1.0 Universal.
+https://grab3d.com/models/food/oven-mitt/
+https://grab3d.com/models/furniture/faucet/
+https://grab3d.com/models/food/rolling-pin/
+
+Five-point star cutter — Grab3D Cozy Cookie Cutter Set, CC0 1.0 Universal. Converted from STL to GLB.
+https://grab3d.com/3d-printing/cozy-cookie-cutters/
+
+Adaptations include scale, pose and kitchen finishes, splitting the mitt pair into left and right meshes, and attaching the faucet lever to the training hinge.

@@ -1,0 +1,8 @@
+Mixer from the 1DesignTool Kitchen collection
+Source https://1designtool.com/3d/models/kitchen-mixer
+Terms https://1designtool.com/3d/license
+
+Adapted for VR Culinary Academy with new rounded exterior geometry, rose enamel,
+a satin steel bowl, a clear lift-up shield and Unity XR interaction bindings.
+The 1DesignTool license allows use and modification in a game, including commercial
+use. Standalone model redistribution is restricted.
