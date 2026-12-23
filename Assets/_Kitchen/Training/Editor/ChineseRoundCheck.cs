@@ -41,6 +41,19 @@ public static class ChineseRoundCheck
         }
         Act[] path={Act.CrackEgg,Act.BeatEgg,Act.PrepareRice,Act.PrepareVegetables,Act.HeatOn,Act.AddOil,Act.Evacuate,Act.ReportOutside,Act.EggIntoWok,Act.RiceIntoWok,Act.VegetablesIntoWok,Act.StirLeft,Act.StirRight,Act.StirLeft,Act.StirRight,Act.StirLeft,Act.Season,Act.HeatOff,Act.Plate,Act.Deliver};
         foreach(var action in path){
+            if(action == Act.Evacuate){
+                Require(!round.TryAction(Act.Evacuate), "warning required");
+                Require(round.TryAction(Act.WarnOthers), "warn");
+                round.CheckExit(Vector3.zero);
+                Require(round.Step == 6, "indoor evacuation blocked");
+                round.CheckExit(Vector3.back * 6);
+                Require(round.Step == 7 && !round.CallFrom(Vector3.zero), "indoor call blocked");
+                continue;
+            }
+            if(action == Act.ReportOutside){
+                Require(round.CallFrom(Vector3.back * 6), "outdoor report");
+                continue;
+            }
             if(!round.TryAction(action))throw new Exception("Rejected "+action);
             if(round.Step==1 || round.Step==6 || round.Step==20)Capture(station,round.Step);
         }
@@ -49,7 +62,9 @@ public static class ChineseRoundCheck
         round.TryAction(Act.Deliver);round.TryAction(Act.Deliver);
         if(round.Score!=98 || round.Step!=0)throw new Exception("Duplicate penalty");
         var flags=System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance;
-        for(int i=0;i<8;i++) Require(round.TryAction(path[i]),"checkpoint");
+        for(int i=0;i<6;i++) Require(round.TryAction(path[i]),"checkpoint");
+        Require(!round.TryAction(Act.SplashWater) && round.Mistakes==2,"fire penalty");
+        Require(round.TryAction(Act.WarnOthers) && round.TryAction(Act.Evacuate) && round.TryAction(Act.ReportOutside),"checkpoint");
         ExpireIdle(round);Require(round.Hazard,"overheat");
         Require(!round.TryAction(Act.EggIntoWok),"hot oil blocks egg");
         Require(round.TryAction(Act.HeatOff),"turn off heat");
@@ -57,10 +72,10 @@ public static class ChineseRoundCheck
         typeof(FriedRiceRound).GetField("coolUntil",flags).SetValue(round,Time.time-1);
         Require(round.TryAction(Act.CoolOil) && round.Step==8,"cooled oil recovery");
         for(int i=8;i<11;i++)Require(round.TryAction(path[i]),"ingredients");
-        ExpireIdle(round);Require(!round.TryAction(Act.Deliver),"burnt delivery blocked");
+        ExpireIdle(round);Require(round.Burnt && !round.TryAction(Act.Deliver),"burnt delivery blocked");
         Require(round.TryAction(Act.HeatOff),"burnt heat off");
         typeof(FriedRiceRound).GetField("coolUntil",flags).SetValue(round,Time.time-1);
-        Require(round.TryAction(Act.DiscardBatch) && round.Step==2,"discard and restart");
+        Require(round.TryAction(Act.DiscardBatch) && round.Step==2 && round.Refills==1 && round.Score<100,"discard and restart");
         for(int i=2;i<6;i++)Require(round.TryAction(path[i]),"reprepare");
         Require(round.Step==8 && !round.Fire,"no repeated drill");
         for(int i=8;i<path.Length;i++)Require(round.TryAction(path[i]),"recovered completion");
