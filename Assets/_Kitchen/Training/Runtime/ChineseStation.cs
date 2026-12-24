@@ -9,14 +9,14 @@ namespace Kitchen.Training
     public class ChineseStation : MonoBehaviour
     {
         FriedRiceRound round;
-        TextMesh prompt,shadow;
+        TrainingRoundPanel roundPanel;
+        bool showingResults;
         string transient;
         readonly string[] instructions={"Crack the egg into the bowl","Whisk inside the bowl","Pick up the rice","Prepare the vegetables","Turn on the burner","Tilt the oil over the wok","Warn others and leave","Use the outdoor phone","Pour in the beaten egg","Add the rice","Add the vegetables","Stir left","Stir right","Stir left","Stir right","Finish the last stroke","Add seasoning","Turn off the burner","Bring the plate to the wok","Place the dish on the counter"};
         GameObject cue; float whiskTravel; Vector3 lastWhisk; bool whiskInside;
         GameObject flame, food;
         AudioSource alarm;
         GameObject plated, eggMix, smoke;
-        bool confirmExit;
         readonly List<Tool> tools = new List<Tool>();
         Vector3 prep = new Vector3(-2,.92f,.5f), wok = new Vector3(0,.95f,1.55f), pass = new Vector3(2,.92f,-.7f);
         float messageUntil;
@@ -224,13 +224,12 @@ namespace Kitchen.Training
             plated.transform.SetParent(tools[8].obj.transform,false);plated.transform.localPosition=Vector3.up*1.4f;plated.transform.localScale=new Vector3(.8f,2f,.8f);
             smoke=Shape("Simulated smoke",PrimitiveType.Sphere,wok+Vector3.up*.58f,new Vector3(.20f,.40f,.20f),Color.gray);
             smoke.GetComponent<Collider>().enabled=false;
-            Button("Main menu",pass+new Vector3(.73f,.40f,.3f),()=>{if(confirmExit)level.Router.ReturnToPlaza();else{confirmExit=true;Feedback("Press Main menu again to leave");}});
-            
-            
-            Button("Retry",pass+new Vector3(-.40f,.40f,.3f),()=>level.Router.RetryCurrent());
-            Button("Next",pass+new Vector3(.18f,.40f,.3f),()=>{if(round.Complete)level.Router.GoToNextEntrance();});
-            prompt=Label("",Vector3.zero,.020f);prompt.color=new Color(1,.95f,.81f);prompt.fontStyle=FontStyle.Bold;
-            shadow=Label("",Vector3.zero,.020f);shadow.fontStyle=FontStyle.Bold;shadow.color=new Color(.17f,.10f,.055f);
+            if (Camera.main)
+            {
+                roundPanel = gameObject.AddComponent<TrainingRoundPanel>();
+                roundPanel.Initialize(Camera.main, () => ShowNotice(CurrentInstruction), ReturnProps,
+                    () => level.Router?.RetryCurrent());
+            }
             cue=Decor("Next target marker",PrimitiveType.Sphere,prep,Vector3.one*.038f,Color.yellow);
         }
         void Teleport(Vector3 at){
@@ -238,27 +237,84 @@ namespace Kitchen.Training
             var marker=new GameObject("Teleport destination");marker.transform.SetParent(transform,false);
             marker.transform.localPosition=new Vector3(at.x,0,at.z);mover.PlaceAt(marker.transform);Destroy(marker);
         }
-        void Feedback(string msg){transient=msg.StartsWith("Check")?"Try the highlighted step":msg;messageUntil=(msg.StartsWith("Check")||msg.StartsWith("Press")||msg.StartsWith("Switch off only"))?Time.time+1.4f:0;}
+        string CurrentInstruction => round.Hazard ? round.Prompt : instructions[round.Step];
+
+        void Feedback(string message)
+        {
+            if (message.StartsWith("Check") || message.StartsWith("Switch off only"))
+                ShowNotice(message.StartsWith("Check") ? "Try the highlighted step." : message);
+        }
+
+        void ShowNotice(string message)
+        {
+            transient = message;
+            messageUntil = Time.time + 2f;
+        }
+
+        void ReturnProps()
+        {
+            foreach (var tool in tools)
+            {
+                if (tool.grab.isSelected) continue;
+                var body = tool.obj.GetComponent<Rigidbody>();
+                body.position = transform.TransformPoint(tool.home);
+                body.rotation = transform.rotation;
+                body.linearVelocity = Vector3.zero;
+                body.angularVelocity = Vector3.zero;
+                tool.zone = -1;
+            }
+            ShowNotice("Loose props returned to their stations.");
+        }
+
+        void RefreshPanel()
+        {
+            if (!roundPanel) return;
+            if (round.Complete)
+            {
+                if (!showingResults)
+                {
+                    showingResults = true;
+                    var router = GetComponentInParent<KitchenLevel>().Router;
+                    roundPanel.Results(true);
+                    if (router)
+                    {
+                        var exit = ("Return to plaza", (System.Action)(() => roundPanel.Confirm("Leave this kitchen?", router.ReturnToPlaza)));
+                        if (router.CanAdvance)
+                            roundPanel.SetActions(("Next level", () => router.GoToNextEntrance()), exit);
+                        else
+                            roundPanel.SetActions(exit);
+                    }
+                }
+                roundPanel.Show("CHINESE KITCHEN COMPLETE", new string('★', round.Stars), round.Results.Details(),
+                    round.Results.Corrections.Count > 0 ? round.Results.Corrections[^1] : string.Empty);
+                return;
+            }
+
+            if (showingResults)
+            {
+                showingResults = false;
+                roundPanel.Results(false);
+                roundPanel.SetActions();
+            }
+            roundPanel.Show(round.Fire ? "WOK FIRE DRILL" : "EGG FRIED RICE",
+                $"Step {round.Step + 1} of {instructions.Length}", CurrentInstruction,
+                Time.time < messageUntil ? transient : string.Empty, round.Fire || round.Hazard);
+        }
         readonly int[] targetTool={0,1,3,4,-1,5,-1,-1,2,3,4,6,6,6,6,6,7,-1,8,8};
         void Update(){
             if(!cue)return;
             int index=round.Complete?-1:targetTool[round.Step];
             Transform guideTarget=index>=0?tools[index].obj.transform:null;
-            if(round.Hazard || !guideTarget){
-                string key=round.Hazard?(round.Cooling?"Reset pan":"Heat OFF"):round.Complete?"Next":round.Step==4?"Heat ON":round.Step==6?"Warn / evacuate":round.Step==7?"Simulate 999":"Heat OFF";
+            if(!round.Complete && (round.Hazard || !guideTarget)){
+                string key=round.Hazard?(round.Cooling?"Reset pan":"Heat OFF"):round.Step==4?"Heat ON":round.Step==6?"Warn / evacuate":round.Step==7?"Simulate 999":"Heat OFF";
                 guideTarget=transform.Find(key);
             }
             if(guideTarget)cue.transform.position=guideTarget.position+Vector3.up*(.14f+.02f*Mathf.Sin(Time.time*4));
             cue.transform.localScale=Vector3.one*.023f;
-            prompt.text=Time.time<messageUntil?transient:round.Complete?$"{round.Stars} stars   •   {round.Score}/100":round.Hazard?round.Prompt:instructions[round.Step];
-            shadow.text=prompt.text;
-            prompt.transform.position=cue.transform.position+Vector3.up*.083f;
-            var eye=Camera.main;
-            if(eye){var direction=prompt.transform.position-eye.transform.position;if(direction.sqrMagnitude>.0001f)prompt.transform.rotation=Quaternion.LookRotation(direction,Vector3.up);}
-            else prompt.transform.rotation=transform.rotation;
-            shadow.transform.SetPositionAndRotation(prompt.transform.position+prompt.transform.TransformVector(new Vector3(.0018f,-.002f,.0012f)),prompt.transform.rotation);
-            foreach(string key in new[]{"Retry","Next","Main menu","Move wok","Use water"}){
-                bool show=key=="Move wok"||key=="Use water"?round.Fire:round.Complete;
+            cue.SetActive(!round.Complete);
+            RefreshPanel();
+            foreach(string key in new[]{"Move wok","Use water"}){
+                bool show=round.Fire;
                 for(int i=0;i<transform.childCount;i++){var part=transform.GetChild(i);if(part.name==key && part.gameObject.activeSelf!=show)part.gameObject.SetActive(show);}
             }
             eggMix.SetActive(round.Step>=2 && round.Step<=8);plated.SetActive(round.Step>=19);smoke.SetActive(round.Fire||round.Hazard);

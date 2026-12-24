@@ -1,5 +1,3 @@
-using System;
-using System.Collections.Generic;
 using UnityEngine;
 
 namespace Kitchen.Training
@@ -23,16 +21,18 @@ namespace Kitchen.Training
         public bool Cooling {get; private set;}
         public bool Fire => Step==6 || Step==7;
         private void Awake(){gameObject.AddComponent<ChineseStation>();}
-        private readonly HashSet<string> errors = new HashSet<string>();
-        private readonly int[] points = {30,10,15,30,15};
-        public int Score => points[0]+points[1]+points[2]+points[3]+points[4];
-        public int CookingScore => points[0]+points[1]; public int SafetyScore => Score-CookingScore;
-        public int Stars => Score>=90?3:Score>=75?2:1;
+        public TrainingRoundScore Results { get; private set; } = new();
+        public int Score => Results.Total;
+        public int CookingScore => Results.Cooking;
+        public int SafetyScore => Results.Safety;
+        public int Stars => Results.Stars;
         public event System.Action<int,int,int> Finished;
         public string Prompt => Complete ? "Training complete" : Hazard && !Cooling ? "Switch heat off" : Cooling && Time.time < coolUntil ? "Wait for the pan to cool" : hotOil ? "Reset cooled wok" :
             burnt ? "Discard the burnt batch" : Step==6 ? "Drill: second pan fire. Warn others and leave." : Step==7 ? "At the outdoor phone, report the kitchen fire." : Recipe[Step].ToString();
-        private void OnEnable(){ Step=0; Cooling=false; hotOil=burnt=alarmHandled=false; idle=0; errors.Clear();
-            int[] start={30,10,15,30,15}; Array.Copy(start,points,5); }
+        private void OnEnable(){
+            Step=0; Cooling=false; hotOil=burnt=alarmHandled=false; idle=0;
+            Results = new TrainingRoundScore();
+        }
         private void Update(){
             if(Complete || hotOil || burnt || (Step!=8 && (Step<11 || Step>15))) return;
             idle+=Time.deltaTime;
@@ -56,8 +56,9 @@ namespace Kitchen.Training
             Feedback?.Invoke(Prompt);return true;
         }
         private void Penalty(Action action,int category,int amount){
-            if(errors.Add(Step+"-"+category+"-"+action))points[category]=Mathf.Max(0,points[category]-amount);
-            Feedback?.Invoke("Check the current step: "+Prompt);
+            string message = "Check the current step: " + Prompt;
+            Results.Record(Step.ToString(), category + "-" + action, (TrainingScoreItem)category, message, amount);
+            Feedback?.Invoke(message);
         }
     }
 }

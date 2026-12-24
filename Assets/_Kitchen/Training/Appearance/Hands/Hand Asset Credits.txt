@@ -1,0 +1,9 @@
+Hand for VR by FFeller (https://sketchfab.com/FFeller)
+Original model: https://sketchfab.com/3d-models/hand-for-vr-bee4147a048e41aeb70158f430178009
+License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+Original GLB obtained from the licensed Objaverse 1.0 distribution:
+https://huggingface.co/datasets/allenai/objaverse
+Modifications: Fixed half-grip pose, baked static right and mirrored left meshes,
+controller-relative scaling and alignment, separate left/right skin materials.
+Original skin base color and normal textures retained.

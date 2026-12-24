@@ -37,6 +37,15 @@ namespace Kitchen.Western
             rest = transform.localRotation;
         }
 
+        internal void ResetPose()
+        {
+            if (isSelected)
+                interactionManager.CancelInteractableSelection((IXRSelectInteractable)this);
+
+            angle = 0f;
+            transform.localRotation = rest;
+        }
+
         public override Transform GetAttachTransform(IXRInteractor interactor)
         {
             return grip != null ? grip : transform;

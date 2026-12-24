@@ -143,8 +143,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 120300966}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: -0.7071068, z: 0, w: 0.7071068}
-  m_LocalPosition: {x: -3.17, y: 0, z: -1.92}
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: -2.53, y: 0, z: 2.048}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -159,6 +159,10 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 428422262}
+  - component: {fileID: 428422263}
+  - component: {fileID: 428422264}
+  - component: {fileID: 428422265}
+  - component: {fileID: 428422266}
   m_Layer: 0
   m_Name: Training Content
   m_TagString: Untagged
@@ -182,6 +186,39 @@ Transform:
   - {fileID: 1738325644}
   m_Father: {fileID: 1375119709}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &428422263
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_GameObject: {fileID: 428422261}
+  m_Enabled: 1
+  m_Script: {fileID: 11500000, guid: f273042312c74fd89aa7559ba8449de2, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::Kitchen.Training.WesternTrainingControls
+  servicePass: {fileID: 1668506851}
+--- !u!114 &428422264
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_GameObject: {fileID: 428422261}
+  m_Enabled: 1
+  m_Script: {fileID: 11500000, guid: 2c33d29a3dd44b8e9ede0c4c15097f05, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::Kitchen.Training.WesternKitchenTraining
+--- !u!114 &428422265
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_GameObject: {fileID: 428422261}
+  m_Enabled: 1
+  m_Script: {fileID: 11500000, guid: b198bfa294d247d6877975953eb91950, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::Kitchen.Training.WesternGasDrill
+--- !u!114 &428422266
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_GameObject: {fileID: 428422261}
+  m_Enabled: 1
+  m_Script: {fileID: 11500000, guid: 52aad6c2c85f422c84cf64a866ff7878, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::Kitchen.Training.WesternPastaLesson
 --- !u!1 &1027615248
 GameObject:
   m_ObjectHideFlags: 0
@@ -207,7 +244,7 @@ Transform:
   m_GameObject: {fileID: 1027615248}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: -0.7071068, z: 0, w: 0.7071068}
-  m_LocalPosition: {x: -3.17, y: 0, z: 0.73}
+  m_LocalPosition: {x: -3.16, y: 0, z: 0.98}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -238,7 +275,7 @@ Transform:
   m_GameObject: {fileID: 1173099067}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0.7, y: 0, z: 2.13}
+  m_LocalPosition: {x: 0.46, y: 0, z: 2.045}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -321,8 +358,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1473315754}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0.7071068, z: 0, w: 0.7071068}
-  m_LocalPosition: {x: 3.17, y: 0, z: 1.02}
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: -0.8, y: 0, z: -0.43}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -383,8 +420,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1668506850}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0.7071068, z: 0, w: 0.7071068}
-  m_LocalPosition: {x: 3.17, y: 0, z: -1.8}
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0.91, y: 0, z: -0.43}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []

@@ -5,6 +5,8 @@ using UnityEngine.SceneManagement;
 
 namespace Kitchen.Training
 {
+    internal enum WesternLesson { Chicken, GasDrill, TomatoPasta }
+
     /// <summary>Keeps the plaza and player loaded while the selected training module changes.</summary>
     [DisallowMultipleComponent]
     public sealed class PlazaLevelRouter : MonoBehaviour
@@ -21,15 +23,76 @@ namespace Kitchen.Training
         private Scene loaded;
         private bool transitioning;
         private bool retry;
+        private GameObject gasDrillEntrance;
+        private GameObject pastaEntrance;
+        private Material westernEntranceText;
+        internal WesternLesson SelectedWesternLesson { get; private set; }
+        internal bool IsWesternGasDrill => SelectedWesternLesson == WesternLesson.GasDrill;
+        internal Transform PlayerHead => head;
+        private bool HasSelectedLesson => SelectedWesternLesson != WesternLesson.Chicken;
 
         public KitchenLevel ActiveLevel => active;
         public int ActiveLevelId => active != null ? active.LevelId : 0;
         public bool CanAdvance => active != null && FindPortal(active.LevelId + 1) != null;
         public event Action<int> ActiveLevelChanged;
 
+        private void Start()
+        {
+            var western = FindPortal(2);
+            if (!western || !western.Approach)
+                return;
+
+            westernEntranceText = WesternLessonUi.MakeTextMaterial();
+            gasDrillEntrance = WesternLessonUi.CreateEntrance(western.Approach, new Vector3(-1.33f, 1.38f, -.38f),
+                "Start gas leak drill", "GAS LEAK DRILL", "Opening shift", westernEntranceText,
+                () => TryStartWesternLesson(WesternLesson.GasDrill));
+            pastaEntrance = WesternLessonUi.CreateEntrance(western.Approach, new Vector3(-2.25f, 1.38f, -.51f),
+                "Start tomato pasta", "TOMATO PASTA", "Cooking lesson", westernEntranceText,
+                () => TryStartWesternLesson(WesternLesson.TomatoPasta));
+        }
+
+        private void OnDestroy()
+        {
+            if (westernEntranceText)
+                Destroy(westernEntranceText);
+        }
+
+        private void TryStartWesternLesson(WesternLesson lesson)
+        {
+            var western = FindPortal(2);
+            if (!head || !locomotion || transitioning || HasSelectedLesson || active || !western ||
+                !Application.CanStreamedLevelBeLoaded(western.ScenePath))
+                return;
+
+            SelectedWesternLesson = lesson;
+            desired = western;
+            failed = null;
+            StartCoroutine(ChangeModule());
+        }
+
+        internal void PlaceWesternLessonPlayer(Transform destination)
+        {
+            if (HasSelectedLesson && locomotion)
+                locomotion.PlaceAt(destination);
+        }
+
         private void Update()
         {
             if (!head) return;
+            if (gasDrillEntrance && gasDrillEntrance.activeSelf == HasSelectedLesson)
+            {
+                gasDrillEntrance.SetActive(!HasSelectedLesson);
+                pastaEntrance.SetActive(!HasSelectedLesson);
+            }
+
+            // A selected lesson stays active until its retry, return, or next-level action.
+            if (HasSelectedLesson)
+            {
+                if (retry && !transitioning)
+                    StartCoroutine(ChangeModule());
+                return;
+            }
+
             Vector3 at = head.position;
             KitchenPortal destination = null;
             if (desired && (desired.IsInside(at) || IsChineseDrillExit(at)))
@@ -78,6 +141,7 @@ namespace Kitchen.Training
         public void ReturnToPlaza()
         {
             if (locomotion && plazaSpawn) locomotion.PlaceAt(plazaSpawn);
+            SelectedWesternLesson = WesternLesson.Chicken;
             desired = null;
             retry = false;
             failed = null;
@@ -86,10 +150,11 @@ namespace Kitchen.Training
         /// <summary>Moves to the next door. The player still walks through it to start the next level.</summary>
         public bool GoToNextEntrance()
         {
-            if (!active || transitioning || !locomotion) return false;
+            if (!active || transitioning || !locomotion || IsWesternGasDrill) return false;
             var next = FindPortal(active.LevelId + 1);
             if (!next || !next.Approach) return false;
             locomotion.PlaceAt(next.Approach);
+            SelectedWesternLesson = WesternLesson.Chicken;
             desired = null;
             retry = false;
             failed = null;
@@ -162,6 +227,8 @@ namespace Kitchen.Training
                 Debug.LogError($"Training scene is missing from the build scene list: {next.ScenePath}.", this);
             }
 
+            if (HasSelectedLesson && !active)
+                ReturnToPlaza();
             transitioning = false;
         }
 

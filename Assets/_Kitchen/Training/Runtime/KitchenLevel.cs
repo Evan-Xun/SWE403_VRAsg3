@@ -18,11 +18,13 @@ namespace Kitchen.Training
         public string RoundId { get; private set; }
         public PlazaLevelRouter Router { get; private set; }
         public Transform ContentRoot => trainingContent.transform;
+        internal Transform Room { get; private set; }
 
         internal void Begin(PlazaLevelRouter router, Transform room)
         {
             transform.SetPositionAndRotation(room.position, room.rotation);
             Router = router;
+            Room = room;
             RoundId = Guid.NewGuid().ToString("N");
             if (GetComponentInChildren<ChineseKitchenInterior>())
             {
@@ -44,6 +46,7 @@ namespace Kitchen.Training
                 template = null;
             }
             Router = null;
+            Room = null;
         }
     }
 }

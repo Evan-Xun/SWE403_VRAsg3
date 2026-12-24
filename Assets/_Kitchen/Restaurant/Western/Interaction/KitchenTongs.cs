@@ -21,6 +21,7 @@ namespace Kitchen.Western
         private bool closing;
 
         public bool IsClosing => closing;
+        internal Vector3 TipPosition => jawPivot ? jawPivot.position : transform.position;
 
         public void Configure(Transform pivot, Vector3 rotationAxis, float angle, Vector3 travel)
         {

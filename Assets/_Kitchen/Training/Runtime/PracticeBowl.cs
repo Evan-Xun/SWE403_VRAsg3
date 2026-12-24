@@ -14,7 +14,6 @@ namespace Kitchen.Training
         static void Install(){SceneManager.sceneLoaded-=OnLoaded;SceneManager.sceneLoaded+=OnLoaded;}
         static void OnLoaded(Scene scene,LoadSceneMode mode){
             if(scene.name!="Restaurant")return;
-            var camera=Camera.main;if(camera)KitchenHand.Install(camera.transform.parent);
             var point=GameObject.Find("Optional Shared Practice Point");
             if(!point || point.GetComponentInChildren<PracticeBowl>())return;
             var table=GameObject.CreatePrimitive(PrimitiveType.Cube);
