@@ -14,10 +14,10 @@ namespace Kitchen.Training
 {
     public enum BakingStage { Ingredients, MixReady, Mixing, MixerSafety, MixerStopped, MoveDough,
         Forming, LoadOven, Baking, BurntStop, TakeBurnt, CoolBurnt, Discard, BurnAid, AidQuestion,
-        TakeGood, CoolGood, Deliver, Complete }
+        TakeGood, CoolGood, Deliver, Complete, HandWash, Connect, WetQuiz, DryHands, Unplug }
 
     [DisallowMultipleComponent]
-    public sealed class BakingTraining : MonoBehaviour, IXRSelectFilter
+    public sealed partial class BakingTraining : MonoBehaviour, IXRSelectFilter
     {
         [SerializeField] private XRGrabInteractable flour, sugar, cup, bowl;
         [SerializeField] private XRGrabInteractable[] butter, eggs;
@@ -57,9 +57,8 @@ namespace Kitchen.Training
         private MeshRenderer[] skin;
         private PlazaLevelRouter router;
         private Camera head;
-        private PlazaLocomotion locomotion;
         private TrainingRoundPanel panel;
-        private AudioSource audio;
+        private AudioSource feedbackAudio;
         private AudioClip chime;
         private TrainingRoundScore score;
         private int ingredients, cupIngredient, portions, temperature = 150, minutes = 8;
@@ -91,6 +90,12 @@ namespace Kitchen.Training
 
         private void Awake()
         {
+            SetupPreparation();
+            SetupControls();
+            SetupRecovery();
+            SetupHotSurfaces();
+            SetupWash();
+            SetupPower();
             foreach (var item in GetComponentsInChildren<XRGrabInteractable>(true))
                 origins[item] = new Pose(item.transform.localPosition, item.transform.localRotation);
             cupBaseMass = cup.GetComponent<Rigidbody>().mass;
@@ -100,7 +105,7 @@ namespace Kitchen.Training
             cupFilling.SetActive(false); bowlFilling.SetActive(false);
             rolledDough.SetActive(false); cutPreview.SetActive(false);
             heatLight.SetActive(false); smoke.SetActive(false); water.SetActive(false);
-            mixerDisplay.text = "MIXER OFF"; ovenDisplay.text = "150 C / 8 MIN\nOVEN OFF";
+            mixerDisplay.text = ""; ovenDisplay.text = "150 C / 8 MIN\nOVEN OFF";
         }
 
         public void Begin(PlazaLevelRouter levelRouter)
@@ -108,7 +113,6 @@ namespace Kitchen.Training
             if (active) return;
             head = levelRouter.PlayerHead.GetComponent<Camera>();
             var rig = head.GetComponentInParent<XROrigin>();
-            locomotion = rig.GetComponent<PlazaLocomotion>();
             var space = rig.CameraFloorOffsetObject.transform;
             hands = new[] { FindDirectHand(space, "Left Controller"), FindDirectHand(space, "Right Controller") };
             skin = hands.Select(hand => hand ? hand.transform.Find("Hand Visual")?.GetComponent<MeshRenderer>() : null).ToArray();
@@ -126,8 +130,8 @@ namespace Kitchen.Training
             Bind(mixerStart, StartMixer); Bind(mixerStop, StopMixer);
             Bind(ovenTemp, ChangeTemperature); Bind(ovenTime, ChangeTime);
             Bind(ovenStart, StartOven); Bind(ovenStop, StopOven);
-            foreach (var solid in butter) BindSolid(solid, Butter);
-            foreach (var solid in eggs) BindSolid(solid, Egg);
+            BindPreparation();
+            SetupHandEffects();
             foreach (var mitt in mitts)
             {
                 UnityEngine.Events.UnityAction<SelectEnterEventArgs> callback = args =>
@@ -138,7 +142,7 @@ namespace Kitchen.Training
                 mitt.selectEntered.AddListener(callback);
                 unsubscribe.Add(() => mitt.selectEntered.RemoveListener(callback));
             }
-            foreach (var item in new XRBaseInteractable[] { tray, bowl, guard, door })
+            foreach (var item in new XRBaseInteractable[] { guard, door, plug }.Concat(towels).Concat(mitts).Concat(touchTargets).Distinct())
             {
                 item.selectFilters.Add(this);
                 unsubscribe.Add(() => item.selectFilters.Remove(this));
@@ -146,8 +150,7 @@ namespace Kitchen.Training
             var panelObject = new GameObject("Shared round UI");
             panelObject.transform.SetParent(transform, false);
             panel = panelObject.AddComponent<TrainingRoundPanel>();
-            panel.Initialize(head, () => Notice(Instruction()), ReturnProps, () => router.RetryCurrent(),
-                router.ReturnToPlaza);
+            panel.Initialize(head,3);
             router.ScreenChanged += OnScreenChanged;
             unsubscribe.Add(() => router.ScreenChanged -= OnScreenChanged);
             var guideObject = new GameObject("Current action pointer");
@@ -155,11 +158,12 @@ namespace Kitchen.Training
             guide = guideObject.AddComponent<LineRenderer>();
             guideMaterial = new Material(Shader.Find("Sprites/Default"));
             guide.sharedMaterial = guideMaterial;
-            guide.useWorldSpace = true; guide.positionCount = 5; guide.startWidth = .008f; guide.endWidth = .008f;
+            guide.useWorldSpace = true; guide.positionCount = 5; guide.startWidth = .020f; guide.endWidth = .020f;
+            guide.numCapVertices = 5; guide.numCornerVertices = 4;
             guide.startColor = guide.endColor = new Color(1f, .76f, .16f);
             guide.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            audio = gameObject.AddComponent<AudioSource>();
-            audio.playOnAwake = false; audio.spatialBlend = 0;
+            feedbackAudio = gameObject.AddComponent<AudioSource>();
+            feedbackAudio.playOnAwake = false; feedbackAudio.spatialBlend = 0;
             chime = AudioClip.Create("Training chime", 6480, 1, 24000, false);
             var samples = new float[6480];
             for (int i = 0; i < samples.Length; i++)
@@ -171,15 +175,18 @@ namespace Kitchen.Training
         public void End()
         {
             if (!active) return;
+            FinishAutoCarry();
             active = false;
             foreach (var remove in unsubscribe) remove();
             unsubscribe.Clear(); equipQueue.Clear();
             SetHandRed(0); ReturnMitts();
+            ClearHandEffects();
             if (panel) Destroy(panel.gameObject);
             if (guide) Destroy(guide.gameObject);
             if (guideMaterial) Destroy(guideMaterial);
-            if (audio) { audio.Stop(); Destroy(audio); }
+            if (feedbackAudio) { feedbackAudio.Stop(); Destroy(feedbackAudio); }
             if (chime) Destroy(chime);
+            if (sizzle) Destroy(sizzle);
             heating = false; mixerRunning = false; spinDown = 0f;
             heatLight.SetActive(false); smoke.SetActive(false); water.SetActive(false);
         }
@@ -188,7 +195,7 @@ namespace Kitchen.Training
 
         private void Bind(XRSimpleInteractable item, Action action)
         {
-            UnityEngine.Events.UnityAction<SelectEnterEventArgs> callback = _ => { if (CanTrain) action(); };
+            UnityEngine.Events.UnityAction<SelectEnterEventArgs> callback = args => { if (CanTrain) { Actuate(item,args); action(); } };
             item.selectEntered.AddListener(callback);
             unsubscribe.Add(() => item.selectEntered.RemoveListener(callback));
         }
@@ -198,7 +205,7 @@ namespace Kitchen.Training
             UnityEngine.Events.UnityAction<SelectExitEventArgs> callback = args =>
             {
                 if (args.isCanceled || !CanTrain || stage != BakingStage.Ingredients || (ingredients & ingredient) != 0 ||
-                    Vector3.Distance(item.transform.position, ingredientTarget.position) > .22f) return;
+                    !sliced || !OverBowl(item.transform.position)) return;
                 if (!BowlAccessible()) { Error("covered-bowl", TrainingScoreItem.Sequence, "Open the splash guard first."); return; }
                 consumedSolids.Add(item); AddIngredient(ingredient);
             };
@@ -217,15 +224,21 @@ namespace Kitchen.Training
                 if (item.gameObject.activeSelf && !item.isSelected) item.gameObject.SetActive(false);
 
             UpdateBowl();
+            UpdateHygiene();
+            UpdatePower();
             if (stage == BakingStage.Ingredients) UpdateIngredients();
+            else if(stage!=BakingStage.HandWash) UpdateJars();
             if (IsMixerRunning || stage == BakingStage.MixerStopped) UpdateMixer(Time.deltaTime);
-            if (stage == BakingStage.MoveDough && bowl.isSelected && Near(bowl.transform, formingTarget, .33f) && Tilted(bowl.transform))
-            {
-                bowlFilling.SetActive(false); rolledDough.SetActive(true);
-                Transition(BakingStage.Forming);
-            }
+            if (stage == BakingStage.MoveDough) TransferDough();
             if (stage == BakingStage.Forming) UpdateForming();
+            CheckHotContact();
             UpdateTray();
+            if (stage == BakingStage.LoadOven && door.Angle <= 7f && temperature == 170 && minutes == 12 && warmup < 4f)
+            {
+                warmup += Time.deltaTime;
+                heatLight.SetActive(warmup < 4f);
+                if (warmup >= 4f) { PlayTone(); Notice("Preheated. Open middle oven door."); }
+            }
             if (stage == BakingStage.Baking)
             {
                 bakeElapsed += Time.deltaTime;
@@ -237,30 +250,26 @@ namespace Kitchen.Training
                 if (coolElapsed >= coolingSeconds)
                 {
                     hot = false;
+                    if (!burnt) c1 = true; // Safe unloading also satisfies C1.
                     Transition(burnt ? BakingStage.Discard : BakingStage.Deliver);
                 }
             }
-            if (stage == BakingStage.Discard && tray.isSelected && Near(tray.transform, discardTarget, .42f) && Tilted(tray.transform))
-                DiscardBurnt();
+            MoveControls(Time.deltaTime);
+            if (stage == BakingStage.Discard) UpdateDiscard(Time.deltaTime);
 
-            bool faucetOn = faucet.Angle > Mathf.Lerp(faucet.Limits.x, faucet.Limits.y, .22f);
-            water.SetActive(faucetOn);
-            if (stage == BakingStage.BurnAid && faucetOn && Tracked(1) && Near(hands[1].transform, waterTarget, .125f))
+            if (stage == BakingStage.BurnAid && tapOn && InStream)
             {
                 aidElapsed += Time.deltaTime;
                 SetHandRed(Mathf.Lerp(1f, .25f, AidProgress));
                 if (aidElapsed >= aidSeconds) Transition(BakingStage.AidQuestion);
             }
-            if (stage == BakingStage.AidQuestion && aidAnswerCorrect && !faucetOn)
+            if (stage == BakingStage.AidQuestion && aidAnswerCorrect && !tapOn)
             {
-                c1 = true; SetHandRed(0);
-                Transition(BakingStage.TakeGood);
+                FinishAid();
             }
-            DetectUnsafeAttempt(); UpdateDisplays();
-            if (panel) panel.Show(Title(), $"Safety drills  {(c2 ? "C2 ✓" : "C2 -")}   {(c3 ? "C3 ✓" : "C3 -")}   {(c1 ? "C1 ✓" : "C1 -")}",
-                Instruction(), Time.unscaledTime < feedbackUntil ? feedback : string.Empty,
-                stage is BakingStage.MixerSafety or BakingStage.BurntStop or BakingStage.TakeBurnt or
-                    BakingStage.CoolBurnt or BakingStage.Discard or BakingStage.BurnAid or BakingStage.AidQuestion);
+            if (stage != BakingStage.Complete && !InFirstAid) DetectUnsafeAttempt();
+            UpdateDisplays(); UpdateControls();
+            ShowRecipe();
         }
 
         private void LateUpdate()
@@ -268,6 +277,9 @@ namespace Kitchen.Training
             if (!CanTrain) return;
             if (bowlDocked && !bowl.isSelected) SetDocked(bowl, bowlSeat, true);
             if (dock != Dock.None && !tray.isSelected) SetDocked(tray, Marker(dock), true);
+            if (stage == BakingStage.MoveDough) PresentDough();
+            if (plugged && !pulling) SeatPlug();
+            DrawCord();
             UpdateGuide();
         }
 
@@ -278,6 +290,7 @@ namespace Kitchen.Training
             bool visible = screen == PlazaScreen.Exploring;
             if (panel) panel.SetVisible(visible);
             if (visible) return;
+            ReturnAutoTray();
             trayWasHeld = false;
             bowlWasHeld = false;
             if (guide) guide.enabled = false;
@@ -306,50 +319,19 @@ namespace Kitchen.Training
             else Notice("Place the empty measuring cup on the scale and zero it.");
         }
 
-        private void UpdateIngredients()
-        {
-            if (cupIngredient == 0)
-            {
-                if (flour.isSelected && Tilted(flour.transform) && Near(flourMouth, cupMouth, .20f)) TryFillCup(Flour, flourLid, flourMouth);
-                if (sugar.isSelected && Tilted(sugar.transform) && Near(sugarMouth, cupMouth, .20f)) TryFillCup(Sugar, sugarLid, sugarMouth);
-            }
-            else if (cup.isSelected && Tilted(cup.transform) && Near(cupMouth, ingredientTarget, .24f))
-            {
-                if (!BowlAccessible()) { Error("covered-bowl", TrainingScoreItem.Sequence, "Open the splash guard before pouring."); return; }
-                int ingredient = cupIngredient;
-                cupIngredient = 0; tared = false;
-                cup.GetComponent<Rigidbody>().mass = cupBaseMass;
-                cupFilling.SetActive(false);
-                AddIngredient(ingredient);
-            }
-        }
-
-        private void TryFillCup(int ingredient, Transform lid, Transform mouth)
-        {
-            if ((ingredients & ingredient) != 0) { Notice("This portion has already been added."); return; }
-            if (Near(lid, mouth, .055f))
-            { Error("closed-jar", TrainingScoreItem.Sequence, "Remove the jar lid before pouring."); return; }
-            if (!tared || !scale.IsSupported(cup.GetComponent<Rigidbody>()))
-            { Error("unweighed", TrainingScoreItem.Sequence, "Put the empty cup on the scale and press TARE / ZERO."); return; }
-            cupIngredient = ingredient;
-            int grams = ingredient == Flour ? 120 : 50;
-            cup.GetComponent<Rigidbody>().mass = cupBaseMass + grams / 1000f;
-            cupFilling.SetActive(true);
-            var fill = ingredient == Flour ? flourFilling : sugarFilling;
-            var shape = fill.transform.localScale; shape.y *= .72f; fill.transform.localScale = shape;
-            Notice($"Measured {grams} g. Lift the cup and pour into the open mixing bowl.");
-            PlayTone();
-        }
-
         private void AddIngredient(int ingredient)
         {
             if ((ingredients & ingredient) != 0) return;
             ingredients |= ingredient;
+            ShowPortion(ingredient);
+            Debug.Log($"[Bakery] Added {ingredient}, mask {ingredients}");
+            if (ingredients == All) foreach (var stream in streams) stream.SetActive(false);
             bowlFilling.SetActive(true);
             float level = .55f + .12f * new[] { Flour, Sugar, Butter, Egg }.Count(bit => (ingredients & bit) != 0);
             bowlFilling.transform.localScale = new Vector3(.15f, .035f * level, .15f);
-            PlayTone(); Notice("Ingredient added.");
-            if (ingredients == All) Transition(BakingStage.MixReady);
+            PlayTone(); Notice("");
+            if (ingredient == Egg) BeginWash();
+            else if (ingredients == All && washed) Transition(BakingStage.Connect);
         }
 
         private void UpdateBowl()
@@ -365,8 +347,20 @@ namespace Kitchen.Training
 
         private void StartMixer()
         {
-            if (stage != BakingStage.MixReady || ingredients != All || !bowlDocked || bowl.isSelected || guard.Angle > 6f || spinDown > 0)
+            if(!plugged || !washed || !powerPassed)
+            {
+                Notice("Prepare ingredients and connect the mixer first.");
+                return;
+            }
+            if (stage != BakingStage.MixReady || ingredients != All || !bowlDocked || bowl.isSelected || guard.isSelected || guard.Angle > 6f || spinDown > 0)
             { Error("mixer-start", TrainingScoreItem.Sequence, "All four portions, seated bowl and closed guard are required."); return; }
+            // A released measuring cup can come to rest on the solid bowl collider.
+            // Clear the opening before the head spins, without taking a held cup.
+            if (Near(cup.transform, ingredientTarget, .22f))
+            {
+                if (cup.isSelected) { Notice("Move the measuring cup away first."); return; }
+                ResetProp(cup);
+            }
             mixerRunning = true; Transition(BakingStage.Mixing);
         }
 
@@ -382,10 +376,12 @@ namespace Kitchen.Training
         {
             if (mixerRunning)
             {
+                bowlFilling.transform.Rotate(Vector3.up,delta*150f,Space.Self);
                 attachment.Rotate(Vector3.up, delta * 520f, Space.Self);
                 if (stage == BakingStage.Mixing)
                 {
                     mixElapsed += delta;
+                    Blend();
                     if (mixElapsed >= mixingSeconds) Transition(BakingStage.MixerSafety);
                 }
             }
@@ -395,41 +391,37 @@ namespace Kitchen.Training
                 spinDown = Mathf.Max(0, spinDown - delta);
                 if (spinDown == 0)
                 {
-                    if (stage == BakingStage.MixerSafety) { c2 = true; Transition(BakingStage.MixerStopped); }
+                    if (stage == BakingStage.MixerSafety) Transition(BakingStage.Unplug);
                     else if (stage == BakingStage.Mixing) Transition(BakingStage.MixReady);
                 }
             }
-            if (stage == BakingStage.MixerStopped && guard.Angle >= 25f) Transition(BakingStage.MoveDough);
+            if (stage == BakingStage.MixerStopped && !plugged && guard.Angle >= 25f)
+            {
+                Transition(BakingStage.MoveDough);
+                PresentDough();
+            }
         }
 
         private void UpdateForming()
         {
-            if (!cutter.isSelected) return;
-            if (!cutLoaded && rolledDough.activeSelf && Near(cutter.transform, formingTarget, .15f))
-            {
-                cutLoaded = true; cutPreview.SetActive(true); PlayTone();
-                Notice("Cookie shape ready. Move the cutter to an empty tray slot.");
-            }
-            if (!cutLoaded) return;
-            for (int i = 0; i < slots.Length; i++)
-            {
-                if (cookies[i].activeSelf || !Near(cutter.transform, slots[i], .095f)) continue;
-                cookies[i].SetActive(true); cutLoaded = false; cutPreview.SetActive(false);
-                portions++; PlayTone();
-                if (portions == slots.Length) { rolledDough.SetActive(false); Transition(BakingStage.LoadOven); }
-                break;
-            }
+            ClearStampArea();
+            if (!Rolled) { Roll(); return; }
+            if (falling>=0) { DropStar(Time.deltaTime); return; }
+            if (cutLoaded) { Unmould(); return; }
+            if (cutter.isSelected && rolledDough.activeSelf) Stamp();
         }
 
         private void ChangeTemperature()
         {
             if (stage != BakingStage.LoadOven || heating) { Notice("Set temperature before starting the oven."); return; }
+            warmup = 0; heatLight.SetActive(false);
             temperature = temperature >= 200 ? 150 : temperature + 10;
         }
 
         private void ChangeTime()
         {
             if (stage != BakingStage.LoadOven || heating) { Notice("Set time before starting the oven."); return; }
+            warmup = 0; heatLight.SetActive(false);
             minutes = minutes >= 16 ? 8 : minutes + 2;
         }
 
@@ -438,13 +430,23 @@ namespace Kitchen.Training
             if (stage != BakingStage.LoadOven || dock != Dock.Oven || tray.isSelected || door.Angle > 7f || portions != slots.Length ||
                 temperature != 170 || minutes != 12)
             { Error("oven-start", TrainingScoreItem.Sequence, "Load the full tray, close the middle door, and set 170 C / 12 MIN."); return; }
+            if (warmup < 4f) { Notice("Wait for READY before starting."); return; }
             heating = true; bakeElapsed = 0f; hot = true; heatLight.SetActive(true);
             Transition(BakingStage.Baking);
         }
 
         private void StopOven()
         {
-            if (!heating) { Notice("Oven heating is off."); return; }
+            if (!heating)
+            {
+                if (stage == BakingStage.LoadOven && warmup>0 && warmup<4f)
+                {
+                    warmup=0; minutes=8; heatLight.SetActive(false);
+                    Notice("Preheat off. Set time to restart.");
+                }
+                else Notice("Oven heating is off.");
+                return;
+            }
             heating = false; heatLight.SetActive(false);
             if (stage == BakingStage.BurntStop) Transition(BakingStage.TakeBurnt);
             else if (stage == BakingStage.Baking)
@@ -465,20 +467,106 @@ namespace Kitchen.Training
             {
                 burnt = false; ApplyCookieMaterial(bakedCookie);
                 heating = false; heatLight.SetActive(false); smoke.SetActive(false);
-                if (!c1)
+                Transition(BakingStage.TakeGood);
+            }
+        }
+
+        private XRDirectInteractor trayHand;
+        private bool oldTrackRotation, oldMatchPosition;
+        private Transform trayGrip;
+
+        // Relative to the centre of the middle shelf, whose front lip is at -39 cm.
+        private bool InOvenOpening(Vector3 point)
+        {
+            var p = oven.InverseTransformPoint(point) - oven.InverseTransformPoint(ovenSlot.position);
+            return Mathf.Abs(p.x) <= .61f && p.y >= -.085f && p.y <= .37f && p.z >= -.455f && p.z <= .43f;
+        }
+
+        private void FinishAutoCarry()
+        {
+            if (!trayHand) return;
+            if (trayHand.isPerformingManualInteraction) trayHand.EndManualInteraction();
+            trayHand = null;
+            tray.trackRotation = oldTrackRotation;
+            tray.matchAttachPosition = oldMatchPosition;
+            tray.attachTransform = null;
+        }
+
+        private void ReturnAutoTray()
+        {
+            if (!trayHand) return;
+            FinishAutoCarry();
+            dock = lastDock = Dock.Oven;
+            trayWasHeld = false;
+            SetDocked(tray,ovenSlot,true);
+        }
+
+        private void SnapTray(Dock target)
+        {
+            FinishAutoCarry();
+            if (tray.isSelected) Release(tray);
+            trayWasHeld = false;
+            dock = lastDock = target;
+            SetDocked(tray,Marker(target),true);
+            if (target == Dock.Oven) Notice("Tray seated. Close the middle oven door.");
+            else if (hot) Transition(burnt ? BakingStage.CoolBurnt : BakingStage.CoolGood);
+            Debug.Log("[Bakery] Tray seated: "+target);
+        }
+
+        private void TryTakeTray()
+        {
+            if (dock != Dock.Oven || tray.isSelected || heating || !hot || (!c3 && !BothMitts) ||
+                door.Angle < 30f || (stage != BakingStage.TakeBurnt && stage != BakingStage.TakeGood)) return;
+            for (int i=0;i<hands.Length;i++)
+            {
+                var hand = hands[i];
+                if (!Tracked(i) || !protectedHands[i] || hand.hasSelection || hand.isPerformingManualInteraction ||
+                    !InOvenOpening(hand.transform.position) || !hand.interactionManager ||
+                    !hand.interactionManager.IsSelectPossible(hand,tray)) continue;
+                if (!trayGrip)
                 {
-                    ReturnMitts(); SetHandRed(1);
-                    var device = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
-                    if (device.TryGetHapticCapabilities(out var capability) && capability.supportsImpulse)
-                        device.SendHapticImpulse(0, .45f, .3f);
-                    Transition(BakingStage.BurnAid);
+                    trayGrip = new GameObject("Oven tray front lip").transform;
+                    trayGrip.SetParent(tray.transform,false);
+                    trayGrip.localPosition = new Vector3(0,.035f,-.205f);
                 }
-                else Transition(BakingStage.TakeGood);
+                trayHand = hand;
+                oldTrackRotation = tray.trackRotation;
+                oldMatchPosition = tray.matchAttachPosition;
+                tray.trackRotation = false;
+                tray.matchAttachPosition = false;
+                tray.attachTransform = trayGrip;
+                hand.StartManualInteraction((IXRSelectInteractable)tray);
+                if (!hand.IsSelecting(tray)) { FinishAutoCarry(); continue; }
+                Notice("Tray in hand. Bring it to the cooling rack to set it down.");
+                Debug.Log("[Bakery] Mitt picked up hot tray");
+                break;
             }
         }
 
         private void UpdateTray()
         {
+            if (tipping || emptied) return;
+            if (trayHand && (!trayHand.isActiveAndEnabled || !trayHand.IsSelecting(tray)))
+            {
+                ReturnAutoTray();
+                return;
+            }
+            TryTakeTray();
+            if (tray.isSelected || trayWasHeld)
+            {
+                var hand = tray.isSelected ? tray.firstInteractorSelecting.transform : null;
+                if (stage == BakingStage.LoadOven && !heating && !hot && portions == slots.Length && door.Angle >= 30f &&
+                    (InOvenOpening(tray.transform.position) || (hand && InOvenOpening(hand.position))))
+                {
+                    SnapTray(Dock.Oven);
+                    return;
+                }
+                if (HotAccess && (Near(tray.transform,coolingSlot,.41f) || (hand && Near(hand,coolingSlot,.43f))))
+                {
+                    SnapTray(Dock.Cooling);
+                    return;
+                }
+            }
             if (tray.isSelected)
             {
                 if (!trayWasHeld) lastDock = dock;
@@ -486,18 +574,9 @@ namespace Kitchen.Training
             }
             else if (trayWasHeld)
             {
-                if (stage == BakingStage.LoadOven && portions == slots.Length && door.Angle >= 30f && Near(tray.transform, ovenSlot, .24f))
+                if (stage == BakingStage.Deliver && Near(tray.transform, deliverySlot, .24f))
                 {
-                    dock = Dock.Oven; lastDock = dock; Notice("Tray inserted. Close the middle oven door.");
-                }
-                else if (HotAccess && Near(tray.transform, coolingSlot, .24f))
-                {
-                    dock = Dock.Cooling; lastDock = dock;
-                    if (hot) Transition(burnt ? BakingStage.CoolBurnt : BakingStage.CoolGood);
-                }
-                else if (stage == BakingStage.Deliver && Near(tray.transform, deliverySlot, .24f))
-                {
-                    if (c1 && c2 && c3 && !hot && !heating && !IsMixerRunning && !burnt && portions == slots.Length)
+                    if (c1 && c2 && c3 && washed && powerPassed && !plugged && !hot && !heating && !IsMixerRunning && !burnt && portions == slots.Length)
                     { dock = Dock.Delivery; lastDock = dock; Transition(BakingStage.Complete); }
                     else Error("unsafe-delivery", TrainingScoreItem.Habits, "Resolve all safety events and cool the tray before delivery.");
                 }
@@ -513,33 +592,20 @@ namespace Kitchen.Training
             trayWasHeld = tray.isSelected;
         }
 
-        private void DiscardBurnt()
-        {
-            if (!burnt || heating || hot) return;
-            Release(tray);
-            foreach (var cookie in cookies) cookie.SetActive(false);
-            ApplyCookieMaterial(rawCookie);
-            portions = 0; coolElapsed = 0; bakeElapsed = 0;
-            c3 = true; burnt = false; smoke.SetActive(false);
-            dock = Dock.None; lastDock = Dock.None; trayWasHeld = false;
-            ResetProp(tray); ReturnMitts(); rolledDough.SetActive(true);
-            Transition(BakingStage.Forming);
-        }
-
         private void AnswerAid(bool correct)
         {
-            if (stage != BakingStage.AidQuestion) return;
+            if (stage != BakingStage.AidQuestion || aidAnswerCorrect) return;
             if (!correct)
             { Error("aid-answer", TrainingScoreItem.Response, "Severe burns need urgent medical help. Never apply ice, butter or toothpaste."); return; }
             aidAnswerCorrect = true;
             panel.SetActions();
-            Notice("Correct. Close the tap before returning to the baking station.");
+            Notice("Correct. Turn off the tap to finish.");
         }
 
         private void SetHandRed(float value)
         {
-            if (skin == null || !skin[1]) return;
-            var renderer = skin[1];
+            if (injuredHand < 0 || skin == null || !skin[injuredHand]) return;
+            var renderer = skin[injuredHand];
             renderer.GetPropertyBlock(skinTint);
             var original = renderer.sharedMaterial.GetColor("_BaseColor");
             var tint = original * Color.Lerp(Color.white, new Color(1f, .28f, .22f), value);
@@ -562,9 +628,11 @@ namespace Kitchen.Training
             Release(mitt); mitt.gameObject.SetActive(false);
             protectedHands[hand] = true; wornSources[hand] = mitt;
             wornMitts[hand] = Instantiate(wornMittTemplates[hand], hands[hand].transform, false);
+            FitMitt(hand);
             wornMitts[hand].SetActive(true);
             skin[hand].enabled = false;
-            Notice(BothMitts ? "Both dry oven mitts equipped." : "Equip the other oven mitt.");
+            Notice(BothMitts ? "Both dry oven mitts equipped." :
+                c3 ? (hand == 0 ? "Left mitt on." : "Right mitt on.") : "Equip the other oven mitt.");
             PlayTone();
         }
 
@@ -572,7 +640,7 @@ namespace Kitchen.Training
         {
             for (int i = 0; i < 2; i++)
             {
-                if (wornMitts[i]) Destroy(wornMitts[i]);
+                if (wornMitts[i]) { wornMitts[i].SetActive(false); Destroy(wornMitts[i]); }
                 wornMitts[i] = null;
                 if (wornSources[i])
                 {
@@ -588,18 +656,31 @@ namespace Kitchen.Training
         {
             if (!active) return true;
             int side = Side(interactor);
+            if (side < 0) return false;
+            if (stage==BakingStage.HandWash && dirtyTool && target!=(IXRSelectInteractable)dirtyTool)
+                foreach(var surface in touchTargets)
+                    if(target==(IXRSelectInteractable)surface) return false;
+            if (target == (IXRSelectInteractable)plug)
+                return side>=0 && !HoldingPaper && !IsMixerRunning &&
+                    (stage==BakingStage.Connect && !plugged || stage==BakingStage.Unplug && plugged);
+            foreach(var towel in towels)
+                if(target==(IXRSelectInteractable)towel)
+                    return side>=0 && !plug.isSelected && (towel!=fresh || feed>=1f);
+            if (stage==BakingStage.HandWash || stage==BakingStage.DryHands || stage==BakingStage.WetQuiz || stage==BakingStage.Connect)
+                foreach(var mitt in mitts) if(target==(IXRSelectInteractable)mitt) return false;
             if (target == (IXRSelectInteractable)bowl || target == (IXRSelectInteractable)guard)
-                return !IsMixerRunning;
+                return !IsMixerRunning && (!plugged || stage==BakingStage.MixReady);
             if (target == (IXRSelectInteractable)door)
             {
                 if (heating) return false;
-                if (hot && HotAccess) return side >= 0 && BothMitts && SafeSide();
+                if (hot && HotAccess) return side >= 0 && (c3 || BothMitts) && SafeSide();
                 return stage != BakingStage.BurnAid && stage != BakingStage.AidQuestion;
             }
             if (target == (IXRSelectInteractable)tray)
             {
+                if (returningTray || (dock == Dock.Oven && stage == BakingStage.LoadOven)) return false;
                 if (heating || stage == BakingStage.BurnAid || stage == BakingStage.AidQuestion || stage == BakingStage.Complete) return false;
-                if (hot) return side >= 0 && protectedHands[side] && BothMitts && HotAccess &&
+                if (hot) return side >= 0 && protectedHands[side] && (c3 || BothMitts) && HotAccess &&
                     (dock != Dock.Oven || door.Angle >= 30f);
             }
             return true;
@@ -616,6 +697,9 @@ namespace Kitchen.Training
             foreach (var hand in hands)
             {
                 if (!hand || !hand.isActiveAndEnabled) continue;
+                if(stage==BakingStage.Unplug && hand.selectInput.ReadIsPerformed() &&
+                    (Near(hand.transform,guard.GetAttachTransform(null),.12f) || Near(hand.transform,bowl.transform,.13f)))
+                    Notice("Unplug the mixer before lifting the head.");
                 if (IsMixerRunning && (Near(hand.transform, movingZone, .12f) ||
                     Near(hand.transform, guard.GetAttachTransform(null), .12f) || Near(hand.transform, bowl.transform, .13f)))
                 {
@@ -624,35 +708,15 @@ namespace Kitchen.Training
                     else Notice("Warning: moving attachment. Keep hands clear.");
                 }
                 if (!hand.selectInput.ReadIsPerformed()) continue;
-                if (hot && Near(hand.transform, tray.transform, .30f) && !BothMitts)
+                if (!c3 && hot && Near(hand.transform, tray.transform, .30f) && !BothMitts)
                     Error("bare-hot-tray", TrainingScoreItem.Habits, "Use both dry oven mitts before touching the hot tray.");
                 if (Near(hand.transform, door.GetAttachTransform(null), .21f))
                 {
                     if (heating) Error("door-heating", TrainingScoreItem.Recognition, "Stop heating before opening the oven.");
-                    else if (hot && HotAccess && !BothMitts) Error("bare-hot-tray", TrainingScoreItem.Habits, "Wear both dry oven mitts.");
+                    else if (!c3 && hot && HotAccess && !BothMitts) Error("bare-hot-tray", TrainingScoreItem.Habits, "Wear both dry oven mitts.");
                     else if (hot && HotAccess && !SafeSide()) Error("hot-door-front", TrainingScoreItem.Habits, "Stand to the side before opening the hot oven.");
                 }
             }
-        }
-
-        private void ReturnProps()
-        {
-            if (!active || stage == BakingStage.Complete) return;
-            foreach (var item in origins.Keys)
-            {
-                if (!item || item.isSelected || consumedSolids.Contains(item) || wornSources.Contains(item) ||
-                    item == tray || item == bowl || item.TryGetComponent<BakingJarLid>(out _)) continue;
-                ResetProp(item);
-            }
-            foreach (var lid in GetComponentsInChildren<BakingJarLid>(true)) lid.ReturnToSeat();
-            if (!tray.isSelected && dock == Dock.None)
-            {
-                if (lastDock != Dock.None) dock = lastDock;
-                else if (!hot) ResetProp(tray);
-            }
-            if (!bowl.isSelected && !bowlDocked) { bowlDocked = true; SetDocked(bowl, bowlSeat, true); }
-            if (!hot && !tray.isSelected) ReturnMitts();
-            Notice("Loose props returned. Food and safety states are preserved.");
         }
 
         private void ResetProp(XRGrabInteractable item)
@@ -695,7 +759,7 @@ namespace Kitchen.Training
 
         private void Error(string code, TrainingScoreItem item, string message)
         {
-            if (score.Record(stage.ToString(), code, item, message)) PlayTone();
+            if (!practicing && stage != BakingStage.Complete && score.Record(stage.ToString(), code, item, message)) PlayTone();
             Notice(message);
         }
 
@@ -706,34 +770,42 @@ namespace Kitchen.Training
 
         private void PlayTone()
         {
-            if (audio && chime) audio.PlayOneShot(chime, .72f);
+            if (feedbackAudio && chime) feedbackAudio.PlayOneShot(chime, .72f);
         }
 
         private void Transition(BakingStage next)
         {
+            Debug.Log("[Bakery] Stage " + next);
             stage = next; feedback = ""; feedbackUntil = 0;
-            PlayTone();
+            if (stage == BakingStage.BurnAid && !practicing && feedbackAudio)
+                feedbackAudio.PlayOneShot(sizzle, .85f);
+            else PlayTone();
             if (!panel) return;
             switch (stage)
             {
-                case BakingStage.BurnAid:
-                    panel.SetActions(("Go to sink", () => locomotion.PlaceAt(sinkStand))); break;
+                case BakingStage.WetQuiz:
+                    panel.SetQuestion(1, correct => { if (correct) DryAnswer(); else WrongAnswer(); },
+                        "Plug in quickly", "Use a dry hand", "Wipe on clothes");
+                    break;
+                case BakingStage.BurnAid when practicing:
+                    panel.SetActions(("End practice", EndPractice)); break;
                 case BakingStage.AidQuestion:
-                    panel.SetActions(("Seek urgent help", () => AnswerAid(true)), ("Wait only", () => AnswerAid(false)), ("Use ice", () => AnswerAid(false))); break;
-                case BakingStage.TakeGood:
-                case BakingStage.TakeBurnt:
-                    panel.SetActions(("Oven side", () => locomotion.PlaceAt(ovenSide))); break;
+                    panel.SetQuestion(0, AnswerAid, "Get help now", "Wait only", "Use ice");
+                    break;
                 case BakingStage.Complete:
-                    panel.SetActions(); panel.Results(true); break;
+                    panel.Finish(score,Badges,burnedThisRound?"You completed first aid.":"You kept both hands safe!",ChoosePracticeHand);
+                    break;
                 default: panel.SetActions(); break;
             }
         }
 
         private void UpdateDisplays()
         {
-            mixerDisplay.text = mixerRunning ? $"MIXING {Mathf.CeilToInt(Mathf.Max(0, mixingSeconds - mixElapsed))} s" :
+            mixerDisplay.text = !plugged ? "" : mixerRunning ? $"MIXING {Mathf.CeilToInt(Mathf.Max(0, mixingSeconds - mixElapsed))} s" :
                 spinDown > 0 ? "STOPPING..." : "MIXER OFF";
-            string readout = heating ? $"HEATING {Mathf.CeilToInt(Mathf.Max(0, bakingSeconds - bakeElapsed))} s" :
+            string readout = stage==BakingStage.LoadOven && temperature==170 && minutes==12 ?
+                (warmup>=4 ? "READY" : door.Angle>7f ? "CLOSE DOOR" : $"PREHEAT {Mathf.RoundToInt(Mathf.Lerp(22,170,warmup/4))} C") :
+                heating ? $"HEATING {Mathf.CeilToInt(Mathf.Max(0, bakingSeconds - bakeElapsed))} s" :
                 hot ? "OFF / TRAY HOT" : "OVEN OFF";
             ovenDisplay.text = $"{temperature} C / {minutes} MIN\n{readout}";
         }
@@ -743,34 +815,40 @@ namespace Kitchen.Training
             if (!guide) return;
             Transform target = stage switch
             {
+                BakingStage.HandWash => WashGuide(),
+                BakingStage.Connect => plug.isSelected ? outlet : plug.transform,
+                BakingStage.WetQuiz => panel.ActionRow,
+                BakingStage.DryHands => TowelGuide(),
+                BakingStage.Unplug => plug.transform,
                 BakingStage.Ingredients => IngredientGuide(),
                 BakingStage.MixReady => !bowlDocked ? bowlSeat : guard.Angle > 6f ? guard.GetAttachTransform(null) : mixerStart.transform,
                 BakingStage.MixerSafety => mixerStop.transform,
                 BakingStage.MixerStopped => guard.GetAttachTransform(null),
-                BakingStage.MoveDough => bowl.isSelected ? formingTarget : bowl.transform,
-                BakingStage.Forming => !cutter.isSelected ? cutter.transform : cutLoaded
-                    ? slots.FirstOrDefault(slot => !cookies[System.Array.IndexOf(slots, slot)].activeSelf) : formingTarget,
+                BakingStage.MoveDough => dough.isSelected || bowl.isSelected ? formingTarget :
+                    BowlAccessible() ? dough.transform : guard.GetAttachTransform(null),
+                BakingStage.Forming when falling>=0 => null,
+                BakingStage.Forming => !Rolled ? pin.isSelected ? rolledDough.transform : pin.transform : !cutter.isSelected ? cutter.transform : cutLoaded
+                    ? slots.FirstOrDefault(slot => !cookies[System.Array.IndexOf(slots, slot)].activeSelf) : nextStamp,
+                BakingStage.LoadOven when temperature != 170 => ovenTemp.transform,
+                BakingStage.LoadOven when minutes != 12 => ovenTime.transform,
+                BakingStage.LoadOven when warmup < 4f => door.Angle > 7f ? door.GetAttachTransform(null) : ovenDisplay.transform,
                 BakingStage.LoadOven => dock != Dock.Oven ? door.Angle < 30f ? door.GetAttachTransform(null) : tray.isSelected ? ovenSlot : tray.transform :
-                    door.Angle > 7f ? door.GetAttachTransform(null) : temperature != 170 ? ovenTemp.transform : minutes != 12 ? ovenTime.transform : ovenStart.transform,
+                    door.Angle > 7f ? door.GetAttachTransform(null) : ovenStart.transform,
                 BakingStage.BurntStop => ovenStop.transform,
-                BakingStage.TakeBurnt or BakingStage.TakeGood => !BothMitts ? mitts.FirstOrDefault(m => m.gameObject.activeSelf)?.transform :
+                BakingStage.TakeBurnt or BakingStage.TakeGood => (!c3 || burnedThisRound) && !BothMitts ? mitts.FirstOrDefault(m => m.gameObject.activeSelf)?.transform :
                     door.Angle < 30f && dock == Dock.Oven ? door.GetAttachTransform(null) : tray.isSelected ? coolingSlot : tray.transform,
                 BakingStage.CoolBurnt or BakingStage.CoolGood => coolingSlot,
-                BakingStage.Discard => tray.isSelected ? discardTarget : tray.transform,
-                BakingStage.BurnAid => faucet.Angle <= Mathf.Lerp(faucet.Limits.x, faucet.Limits.y, .22f) ? faucet.GetAttachTransform(null) : waterTarget,
-                BakingStage.AidQuestion when aidAnswerCorrect => faucet.GetAttachTransform(null),
+                BakingStage.Discard when emptied => tray.transform,
+                BakingStage.Discard when !LidOpen => binHandle,
+                BakingStage.Discard => tray.isSelected || tipping ? discardTarget : tray.transform,
+                BakingStage.BurnAid => tapOn ? waterTarget : waterAim,
+                BakingStage.AidQuestion => aidAnswerCorrect ? waterAim : panel.ActionRow,
                 BakingStage.Deliver => tray.isSelected ? deliverySlot : tray.transform,
                 _ => null
             };
             guide.enabled = target != null;
             if (!target) return;
-            Vector3 tip = target.position + Vector3.up * .06f;
-            Vector3 horizontal = head.transform.right * .043f;
-            guide.SetPosition(0, tip + Vector3.up * .15f);
-            guide.SetPosition(1, tip);
-            guide.SetPosition(2, tip + Vector3.up * .056f - horizontal);
-            guide.SetPosition(3, tip);
-            guide.SetPosition(4, tip + Vector3.up * .056f + horizontal);
+            DrawGuide(target);
         }
 
         private Transform IngredientGuide()
@@ -778,60 +856,110 @@ namespace Kitchen.Training
             if (cupIngredient != 0) return BowlAccessible() ? cup.isSelected ? ingredientTarget : cup.transform : guard.GetAttachTransform(null);
             if ((ingredients & (Flour | Sugar)) != (Flour | Sugar))
             {
-                if (!tared) return cup.isSelected ? scale.transform : cup.transform;
-                bool useFlour = (ingredients & Flour) == 0;
-                Transform lid = useFlour ? flourLid : sugarLid;
-                Transform mouth = useFlour ? flourMouth : sugarMouth;
-                var jar = useFlour ? flour : sugar;
-                if (Near(lid, mouth, .055f)) return lid;
-                return jar.isSelected ? cupMouth : jar.transform;
+                bool first = (ingredients & Flour)==0;
+                var lid = first ? flourLid : sugarLid;
+                var mouth = first ? flourMouth : sugarMouth;
+                if (Near(lid,mouth,.061f)) return lid;
+                if (cup.isSelected) return mouth;
+                if (tared) return (first ? flour : sugar).isSelected ? cupMouth : mouth;
+                return cup.transform;
             }
+            if ((ingredients & Butter)==0 && !sliced) return knife.isSelected ? block.transform : knife.transform;
             if (!BowlAccessible()) return guard.GetAttachTransform(null);
-            var solid = (ingredients & Butter) == 0 ? butter.FirstOrDefault(item => item.gameObject.activeSelf) :
-                eggs.FirstOrDefault(item => item.gameObject.activeSelf);
-            return solid && solid.isSelected ? ingredientTarget : solid ? solid.transform : ingredientTarget;
+            var solid=(ingredients & Butter)==0 ? pat : eggs.FirstOrDefault(e=>e.isSelected) ?? eggs.FirstOrDefault(e=>e.gameObject.activeSelf);
+            return solid && !solid.isSelected ? solid.transform : ingredientTarget;
         }
 
-        private string Title() => stage switch
+        private string PrepStep()
         {
-            BakingStage.Ingredients => "01  INGREDIENTS",
-            BakingStage.MixReady or BakingStage.Mixing or BakingStage.MixerStopped => "02  MIX",
-            BakingStage.MixerSafety => "C2  MOVING PARTS",
-            BakingStage.MoveDough or BakingStage.Forming => "03  SHAPE COOKIES",
-            BakingStage.LoadOven or BakingStage.Baking => "04  BAKE",
-            BakingStage.BurntStop or BakingStage.TakeBurnt or BakingStage.CoolBurnt or BakingStage.Discard => "C3  BURNED COOKIES",
-            BakingStage.BurnAid or BakingStage.AidQuestion => "C1  BURN FIRST AID",
-            BakingStage.TakeGood or BakingStage.CoolGood => "05  SAFE UNLOADING",
-            BakingStage.Deliver => "06  SERVICE",
-            _ => $"LEVEL 3 COMPLETED  |  {score.Stars} STAR{(score.Stars == 1 ? "" : "S")}"
-        };
+            if (cupIngredient!=0) return !BowlAccessible() ? "Lift mixer head or remove bowl." : "Tilt the filled cup over the bowl.";
+            if ((ingredients & (Flour|Sugar))!=(Flour|Sugar))
+            {
+                string name=(ingredients & Flour)==0 ? "flour" : "sugar";
+                return tared ? $"Pour {name} into your cup." : $"Open the {name} jar. Scoop with your cup!";
+            }
+            if ((ingredients & Butter)==0 && !sliced) return "Grip the small knife. Cut the butter.";
+            if (!BowlAccessible()) return "Lift mixer head or remove bowl.";
+            if ((ingredients & Butter)==0) return "Drop cut slice into open bowl.";
+            return "Tap the egg on the bowl rim or press the trigger above it.";
+        }
+
+        private int Badges => (c1?1:0)|(c2?2:0)|(c3?4:0)|(washed?8:0)|(powerPassed?16:0);
+
+        private void ShowRecipe()
+        {
+            if (!panel || stage==BakingStage.Complete) return;
+            Pic food=(ingredients&Flour)==0?Pic.Flour:(ingredients&Sugar)==0?Pic.Sugar:
+                (ingredients&Butter)==0?sliced?Pic.Butter:Pic.Knife:Pic.Egg;
+            (string title,int step,Pic art,bool alert)=stage switch
+            {
+                BakingStage.Ingredients => ("Let's make cookies!",1,food,false),
+                BakingStage.HandWash => ("Sticky hands!",1,wash==WashStep.CleanTool && ReplaceButter?Pic.Bin:Pic.Wash,true),
+                BakingStage.Connect => ("Power up",2,Pic.Plug,false),
+                BakingStage.WetQuiz => ("Wet hands!",2,Pic.Bolt,true),
+                BakingStage.DryHands => ("Time to dry",2,used?Pic.Bin:Pic.Towel,false),
+                BakingStage.Unplug => ("Power off",2,Pic.Plug,true),
+                BakingStage.MixerSafety => ("Watch the mixer!",2,Pic.Mixer,true),
+                BakingStage.MixReady or BakingStage.Mixing or BakingStage.MixerStopped => ("Mix the dough",2,Pic.Mixer,false),
+                BakingStage.MoveDough => ("To the board",3,Pic.Roll,false),
+                BakingStage.Forming => (Rolled?"Make cookie stars":"Roll a circle",3,Rolled?Pic.Star:Pic.Roll,false),
+                BakingStage.LoadOven or BakingStage.Baking => ("Time to bake",4,Pic.Oven,false),
+                BakingStage.BurntStop => ("Burnt cookies!",4,Pic.Warning,true),
+                BakingStage.TakeBurnt => ("Hot tray!",5,Pic.Mitt,true),
+                BakingStage.CoolBurnt => ("Let it cool",5,Pic.Clock,false),
+                BakingStage.Discard => ("Empty the tray",5,Pic.Bin,false),
+                BakingStage.BurnAid or BakingStage.AidQuestion => (practicing?"First aid practice":"Ouch! A burn!",5,Pic.Heart,true),
+                BakingStage.TakeGood => ("Cookies are ready!",5,Pic.Tray,false),
+                BakingStage.CoolGood => ("Let it cool",5,Pic.Clock,false),
+                _ => ("Serve your cookies",6,Pic.Cookie,false)
+            };
+            string tip=Time.unscaledTime<feedbackUntil?feedback:"";
+            if(string.IsNullOrEmpty(tip))
+            {
+                if(stage==BakingStage.Connect) tip=wetMask!=0?"Use a dry hand. Tissues are left of the sink.":"Use a dry hand.";
+                if(stage==BakingStage.BurnAid && tapOn) tip="Real first aid: 20 minutes. Ask an adult for help.";
+                if(stage==BakingStage.LoadOven) tip="Butter cookies   /   170 °C   /   12 min";
+            }
+            panel.Task(title,step,art,Instruction(),tip,alert,practicing?0:Badges,stage==BakingStage.Ingredients?ingredients:-1);
+        }
 
         private string Instruction() => stage switch
         {
-            BakingStage.Ingredients => $"Add four portions to the mixing bowl.\nFlour 120 g {Mark(Flour)}   Sugar 50 g {Mark(Sugar)}\nButter {Mark(Butter)}   Egg {Mark(Egg)}\n" +
-                (cupIngredient != 0 ? "Pour the measured cup into the bowl." : tared ? "Open a jar and tilt it over the cup." : "Place empty cup on the scale and press TARE / ZERO."),
-            BakingStage.MixReady => "Seat the bowl and close the splash guard. Reach for START and press the trigger.",
-            BakingStage.Mixing => "The attachment is rotating. Keep hands clear.",
-            BakingStage.MixerSafety => "Safety drill: attachment still moving. Stop the mixer and wait until it is completely stationary.",
-            BakingStage.MixerStopped => "C2 complete. Open the splash guard.",
-            BakingStage.MoveDough => "Grip the bowl, carry it to the forming island and tilt it above the dough board.",
-            BakingStage.Forming => $"Press the star cutter into the dough, then move it onto an empty tray position.  {portions}/{slots.Length}",
-            BakingStage.LoadOven => "Open the middle oven door. Insert the full tray, close the door, set 170 C / 12 MIN and press START.",
+            BakingStage.HandWash => WashPrompt(),
+            BakingStage.Connect => plug.isSelected ? "Line up the plug with the socket." : "Find the plug by the mixer.",
+            BakingStage.WetQuiz => "Your "+HandLabel(wetPlugHand)+" hand is wet. How can you plug in safely?",
+            BakingStage.DryHands => DryPrompt(),
+            BakingStage.Unplug => "All still! Grip the plug and pull it out.",
+            BakingStage.Ingredients => PrepStep(),
+            BakingStage.MixReady => !bowlDocked ? "Place bowl back under mixer and release." : guard.Angle>6f ? "Lower the mixer head to close the guard." : "Press green START on the mixer.",
+            BakingStage.Mixing => "The mixer is spinning. Keep hands away!",
+            BakingStage.MixerSafety => "Press red STOP. Wait for the mixer to stop.",
+            BakingStage.MixerStopped => "Grip the clear tab and lift the mixer head.",
+            BakingStage.MoveDough when dough.isSelected => "Lower the dough onto the wooden board to snap it in place.",
+            BakingStage.MoveDough when bowl.isSelected => "Tilt the bowl over the wooden board to tip out the dough.",
+            BakingStage.MoveDough => BowlAccessible() ? "Take the dough to the board or tip the bowl over it." : "Grip the clear tab and lift the mixer head.",
+            BakingStage.Forming when !Rolled => $"Grip rolling pin. Roll back and forth over dough. {Mathf.RoundToInt(travel/.42f*100)}%",
+            BakingStage.Forming => cutLoaded ? "Lift the filled star over the tray. It releases automatically." : $"Press into fresh dough, clear of the holes.  {portions}/{slots.Length}",
+            BakingStage.LoadOven when temperature!=170 || minutes!=12 => "Set TEMP to 170 and TIME to 12.",
+            BakingStage.LoadOven when warmup<4f => door.Angle>7f ? "Close the middle door to preheat." : $"Warming up! Wait {Mathf.CeilToInt(4f-warmup)} s for READY.",
+            BakingStage.LoadOven when dock!=Dock.Oven => "Open the middle door. Carry the full tray to the opening. It snaps onto the rack.",
+            BakingStage.LoadOven => "Close the middle oven door and press START on the oven.",
             BakingStage.Baking => $"Baking (accelerated)  {Mathf.CeilToInt(Mathf.Max(0, bakingSeconds - bakeElapsed))} seconds.",
-            BakingStage.BurntStop => "Simulated fault: cookies have burned. Stop oven heating.",
-            BakingStage.TakeBurnt => "Equip both dry mitts. Stand to the side, open the middle door and place the hot tray on the cooling rack.",
+            BakingStage.BurntStop => "The cookies burnt! Press STOP on the oven.",
+            BakingStage.TakeBurnt when tray.isSelected => "Put the tray on the cooling rack.",
+            BakingStage.TakeBurnt when BothMitts => door.Angle<30f?"Stand to the side. Open the oven.":"Reach inside and take the tray.",
+            BakingStage.TakeBurnt => "Put on both mitts. Open the door from the side.",
             BakingStage.CoolBurnt => $"Keep the burned tray on the rack until cool. {Mathf.CeilToInt(Mathf.Max(0, coolingSeconds - coolElapsed))} s.",
-            BakingStage.Discard => "Grip the cooled tray and tip the burned cookies into the waste bin.",
-            BakingStage.BurnAid => $"Simulated right-hand minor burn. Open the tap with the other hand and hold the injured hand in cool running water.\nReal first aid: 20 min. Training {Mathf.RoundToInt(AidProgress * 100)}%. Seek urgent help immediately for severe burns.",
+            BakingStage.Discard => DiscardInstruction(),
+            BakingStage.BurnAid => AidInstruction(),
             BakingStage.AidQuestion => aidAnswerCorrect ? "Correct. Turn off the tap to finish the first-aid exercise." :
-                "Cooling demonstration complete. Remove nearby loose jewellery. Avoid ice, butter and toothpaste. What should you do for a severe burn?",
-            BakingStage.TakeGood => "C1 complete. Equip both dry mitts. Stand to the side, open the middle door and place the hot tray on the cooling rack.",
+                "What should you do for a bad burn?",
+            BakingStage.TakeGood when tray.isSelected => "Set the hot tray on the cooling rack.",
+            BakingStage.TakeGood when burnedThisRound && !BothMitts => "First aid complete. Put on both mitts, then take the tray to the cooling rack.",
+            BakingStage.TakeGood => "Open from the side. Take the tray to the cooling rack.",
             BakingStage.CoolGood => $"Keep the tray on the cooling rack until cool. {Mathf.CeilToInt(Mathf.Max(0, coolingSeconds - coolElapsed))} s.",
-            BakingStage.Deliver => "Deliver the cooled, golden cookies to the service counter.",
-            _ => score.Details() + "\n" + (score.Corrections.Count == 0 ? "All three safety drills passed." :
-                $"Review ({score.Corrections.Count}): " + string.Join(" / ", score.Corrections.Take(2)))
+            BakingStage.Deliver => "Carry your cool cookies to the serving table!",
+            _ => ""
         };
-
-        private string Mark(int bit) => (ingredients & bit) != 0 ? "✓" : "-";
     }
 }

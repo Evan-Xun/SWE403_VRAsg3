@@ -3,12 +3,12 @@ using System.Collections.Generic;
 
 namespace Kitchen.Training
 {
-    internal enum WesternItem { Chicken, Salad, RawTongs, CleanTongs, Probe, Plate }
+    internal enum WesternItem { Chicken, Salad, RawTongs, CleanTongs, Probe, Plate, MeatKnife, VegetableKnife }
     internal enum WesternStep { Prep, Cut, Bowl, Season, Pan, Sear, Flip, Cook, Probe, HeatOff, Wash, Toss, Plate, Serve, Quiz, Complete }
     internal enum WesternRecovery { None, Decide, Review, Discard, Isolate, FirstWash, Counter, Sanitize, FinalWash }
     internal enum WesternContaminationChoice { ChangeTongs, DiscardAndClean, ServeSalad }
     internal enum WesternQuizChoice { ReplaceTongs, DiscardSalad, SanitizePlateAndTongs }
-    internal enum WesternFirstAid { None, Pressure, Rinse, Dry, Dress, Glove, Discard, CleanBoard }
+    internal enum WesternFirstAid { None, Pressure, Rinse, Clean, Dry, Dress, Glove, Discard, CleanBoard }
 
     internal sealed class WesternRound
     {
@@ -17,6 +17,8 @@ namespace Kitchen.Training
         private readonly HashSet<WesternItem> fallen = new();
 
         public const int SafeTemperature = 74;
+        internal const WesternContaminationChoice CorrectResponse = WesternContaminationChoice.DiscardAndClean;
+        internal const WesternQuizChoice CorrectQuiz = WesternQuizChoice.SanitizePlateAndTongs;
         public const int VegetableStrokesRequired = 10;
         public bool ChickenStaged { get; private set; }
         public bool SaladStaged { get; private set; }
@@ -35,7 +37,6 @@ namespace Kitchen.Training
         public bool CorePassed { get; private set; }
         public bool Completed { get; private set; }
         public bool LowTemperature { get; private set; }
-        public bool ScriptedDrill { get; private set; }
         public bool SourceWasOnFloor { get; private set; }
         public WesternItem SourceTool { get; private set; }
         public WesternRecovery Recovery { get; private set; }
@@ -112,17 +113,32 @@ namespace Kitchen.Training
             VegetableStrokes++;
         }
 
-        public bool CutHand()
+        public bool CutHand(WesternItem blade = WesternItem.VegetableKnife)
         {
-            if (!NormalPlay || Step != WesternStep.Cut || IsUnsafe(WesternItem.Salad))
-                return false;
-
+            if (!NormalPlay || Completed || IsUnsafe(blade)) return false;
             HandsClean = false;
-            contaminated.Add(WesternItem.Salad);
+            contaminated.Add(blade);
             FirstAid = WesternFirstAid.Pressure;
-            Say("The blade contacted your hand. Put the knife down and stop food preparation.");
+            Say("Put down the knife. Stop food preparation.");
             return true;
         }
+
+        public void SoilFood(WesternItem food, string cause)
+        {
+            if (delivered || !IsFood(food) || !contaminated.Add(food)) return;
+            HandsClean = false;
+            Penalize(TrainingScoreItem.Habits, cause + food, cause + " on " + food + ". Discard at Food Waste.");
+        }
+
+        public void BladeContact(WesternItem blade, WesternItem food)
+        {
+            bool wrong = blade == WesternItem.MeatKnife ? food != WesternItem.Chicken || Verified : food != WesternItem.Salad;
+            if (!wrong && !IsUnsafe(blade)) return;
+            contaminated.Add(blade);
+            SoilFood(food, wrong ? "Wrong knife" : "Unsafe blade");
+        }
+
+        public bool UnsafeFood => IsUnsafe(WesternItem.Salad) || IsUnsafe(WesternItem.Chicken);
 
         public bool PutSaladInBowl()
         {
@@ -141,10 +157,11 @@ namespace Kitchen.Training
             FirstAid = action switch
             {
                 WesternFirstAid.Pressure => WesternFirstAid.Rinse,
-                WesternFirstAid.Rinse => WesternFirstAid.Dry,
+                WesternFirstAid.Rinse => WesternFirstAid.Clean,
+                WesternFirstAid.Clean => WesternFirstAid.Dry,
                 WesternFirstAid.Dry => WesternFirstAid.Dress,
                 WesternFirstAid.Dress => WesternFirstAid.Glove,
-                WesternFirstAid.Glove => WesternFirstAid.Discard,
+                WesternFirstAid.Glove => UnsafeFood ? WesternFirstAid.Discard : WesternFirstAid.CleanBoard,
                 WesternFirstAid.CleanBoard => WesternFirstAid.None,
                 _ => FirstAid
             };
@@ -266,7 +283,7 @@ namespace Kitchen.Training
 
         public void TouchSalad(WesternItem tool)
         {
-            if (!SaladStaged || !IsUnsafe(tool) || Recovery != WesternRecovery.None ||
+            if (!SaladStaged || UnsafeFood || !IsUnsafe(tool) || Recovery != WesternRecovery.None ||
                 FirstAid != WesternFirstAid.None || Completed)
                 return;
             Penalize(TrainingScoreItem.Habits, "dirty-salad-tool", "A contaminated tool touched ready-to-eat vegetables.");
@@ -291,8 +308,7 @@ namespace Kitchen.Training
                 return;
             }
             SaladTossed = true;
-            if (!CorePassed)
-                StartContamination(WesternItem.RawTongs, scripted: true);
+            CorePassed = true;
         }
 
         public void AnswerContamination(WesternContaminationChoice answer)
@@ -310,7 +326,7 @@ namespace Kitchen.Training
             if (explanation == null)
                 return;
 
-            FirstContaminationAnswerCorrect ??= answer == WesternContaminationChoice.DiscardAndClean;
+            FirstContaminationAnswerCorrect ??= answer == CorrectResponse;
             Recovery = WesternRecovery.Review;
             Say(explanation);
         }
@@ -333,15 +349,10 @@ namespace Kitchen.Training
         {
             if (Completed || !IsUnsafe(item) || !IsFood(item))
                 return false;
-            if (item == WesternItem.Salad && FirstAid != WesternFirstAid.None)
-            {
-                if (FirstAid != WesternFirstAid.Discard)
-                    return false;
-                FirstAid = WesternFirstAid.CleanBoard;
-            }
+            if (!HasFallen(item) && FirstAid != WesternFirstAid.None && FirstAid != WesternFirstAid.Discard) return false;
             if (Recovery != WesternRecovery.None && item == WesternItem.Salad)
             {
-                if (Recovery != WesternRecovery.Discard)
+                if (Recovery != WesternRecovery.Discard && !HasFallen(item))
                 {
                     WrongRecovery("discard-order", "Review the contact chain before discarding the salad.");
                     return false;
@@ -350,6 +361,7 @@ namespace Kitchen.Training
             }
             fallen.Remove(item);
             contaminated.Remove(item);
+            if (FirstAid == WesternFirstAid.Discard && !UnsafeFood) FirstAid = WesternFirstAid.CleanBoard;
             if (item == WesternItem.Salad)
             {
                 SaladStaged = SaladInBowl = SaladPlated = SaladTossed = false;
@@ -397,13 +409,14 @@ namespace Kitchen.Training
         public bool Fall(WesternItem item)
         {
             if (Completed || !fallen.Add(item)) return false;
+            if (IsFood(item)) SoilFood(item, "Floor contact");
             if (item == WesternItem.Plate)
             {
                 if (ChickenPlated) contaminated.Add(WesternItem.Chicken);
                 if (SaladPlated) contaminated.Add(WesternItem.Salad);
             }
-            Say(IsFood(item) ? "B3 · Food touched the floor. Discard it for a fresh portion."
-                             : "B3 · Tool touched the floor. Put it in the wash tray and sanitize it.");
+            Say(IsFood(item) ? "WASTE · Dropped food clears in 2 seconds. No pickup needed."
+                             : "Dropped tool! Put it in the wash tray.");
             return true;
         }
 
@@ -476,7 +489,7 @@ namespace Kitchen.Training
             if (explanation == null)
                 return;
 
-            QuizAnswerCorrect = answer == WesternQuizChoice.SanitizePlateAndTongs;
+            QuizAnswerCorrect = answer == CorrectQuiz;
             if (!QuizAnswerCorrect)
                 explanation += " Clean and sanitize both the plate and the tongs.";
             Say(explanation);
@@ -484,18 +497,18 @@ namespace Kitchen.Training
         }
 
         private bool NormalPlay => !delivered && Recovery == WesternRecovery.None &&
-            FirstAid == WesternFirstAid.None && fallen.Count == 0;
+            FirstAid == WesternFirstAid.None && fallen.Count == 0 && !UnsafeFood &&
+            !IsUnsafe(WesternItem.MeatKnife) && !IsUnsafe(WesternItem.VegetableKnife);
 
-        private void StartContamination(WesternItem tool, bool scripted = false)
+        private void StartContamination(WesternItem tool)
         {
             SourceTool = tool;
-            ScriptedDrill = scripted;
-            SourceWasOnFloor = !scripted && HasFallen(tool);
+            SourceWasOnFloor = HasFallen(tool);
             contaminated.Add(tool);
             contaminated.Add(WesternItem.Salad);
             HandsClean = false;
             Recovery = WesternRecovery.Decide;
-            Say("B1 · Stop service and choose your response.");
+            Say("Stop! What would you do?");
         }
 
         private bool Expect(WesternStep expected, string error, string message)

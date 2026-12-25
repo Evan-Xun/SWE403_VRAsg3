@@ -1,6 +1,5 @@
 using System;
 using UnityEngine;
-using UnityEngine.Rendering;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
 
 namespace Kitchen.Training
@@ -17,31 +16,29 @@ namespace Kitchen.Training
             return new Material(Resources.Load<Shader>("KitchenDrillWorldText")) { mainTexture = font.material.mainTexture };
         }
 
-        public static GameObject CreateEntrance(Transform approach, Vector3 position, string actionName,
-            string title, string subtitle, Material lettering, Action enter)
+        // The controller ray ignores triggers so that invisible room volumes
+        // don't absorb clicks. Give 3D panels a query-only surface as well.
+        internal static void AddRayCollider(GameObject face, XRSimpleInteractable target)
         {
-            var kiosk = new GameObject(title);
-            kiosk.transform.SetParent(approach, false);
-            kiosk.transform.SetLocalPositionAndRotation(position, Quaternion.Euler(0f, 12f, 0f));
+            var surface = face.AddComponent<BoxCollider>();
+            surface.excludeLayers = ~0;
+            if (target) target.colliders.Add(surface);
+        }
 
-            var face = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            face.name = actionName;
-            face.transform.SetParent(kiosk.transform, false);
-            face.transform.localScale = new Vector3(.81f, .42f, .047f);
-            var tint = new MaterialPropertyBlock();
-            var background = new Color(.085f, .16f, .20f);
-            tint.SetColor("_BaseColor", background);
-            tint.SetColor("_Color", background);
+        internal static void RaySurface(GameObject face, XRSimpleInteractable target = null)
+        {
+            AddRayCollider(face, target);
+            if (!target) return;
             var renderer = face.GetComponent<Renderer>();
-            renderer.SetPropertyBlock(tint);
-            renderer.shadowCastingMode = ShadowCastingMode.Off;
-            BindAction(face, enter);
-
-            var ink = new Color(.98f, .94f, .83f);
-            AddText(kiosk.transform, "Lesson title", title, new Vector3(0, .078f, -.026f), .010f, ink, lettering);
-            AddText(kiosk.transform, "Lesson entry instructions", subtitle + "\nTouch and select to enter",
-                new Vector3(0, -.072f, -.026f), .0067f, ink, lettering);
-            return kiosk;
+            var normal = new MaterialPropertyBlock();
+            renderer.GetPropertyBlock(normal);
+            var hover = new MaterialPropertyBlock();
+            renderer.GetPropertyBlock(hover);
+            Color tint = new Color32(0, 138, 144, 255);
+            hover.SetColor("_BaseColor", tint);
+            hover.SetColor("_Color", tint);
+            target.firstHoverEntered.AddListener(_ => renderer.SetPropertyBlock(hover));
+            target.lastHoverExited.AddListener(_ => { if (renderer) renderer.SetPropertyBlock(normal); });
         }
 
         public static XRSimpleInteractable BindAction(GameObject button, Action action)
@@ -52,6 +49,7 @@ namespace Kitchen.Training
             collider.isTrigger = true;
             var interactable = button.AddComponent<XRSimpleInteractable>();
             interactable.colliders.Add(collider);
+            RaySurface(button, interactable);
             interactable.selectEntered.AddListener(_ => action());
             button.SetActive(true);
             return interactable;

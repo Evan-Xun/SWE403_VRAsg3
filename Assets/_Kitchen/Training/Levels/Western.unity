@@ -162,7 +162,6 @@ GameObject:
   - component: {fileID: 428422263}
   - component: {fileID: 428422264}
   - component: {fileID: 428422265}
-  - component: {fileID: 428422266}
   m_Layer: 0
   m_Name: Training Content
   m_TagString: Untagged
@@ -211,14 +210,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: b198bfa294d247d6877975953eb91950, type: 3}
   m_Name:
   m_EditorClassIdentifier: Assembly-CSharp::Kitchen.Training.WesternGasDrill
---- !u!114 &428422266
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_GameObject: {fileID: 428422261}
-  m_Enabled: 1
-  m_Script: {fileID: 11500000, guid: 52aad6c2c85f422c84cf64a866ff7878, type: 3}
-  m_Name:
-  m_EditorClassIdentifier: Assembly-CSharp::Kitchen.Training.WesternPastaLesson
 --- !u!1 &1027615248
 GameObject:
   m_ObjectHideFlags: 0

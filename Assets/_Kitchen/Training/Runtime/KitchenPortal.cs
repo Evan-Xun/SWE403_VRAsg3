@@ -22,6 +22,15 @@ namespace Kitchen.Training
         public bool IsInside(Vector3 head) => Contains(interior, head);
         public bool CanEnterAt(Vector3 head) => IsAtEntrance(head) || (activateFromInterior && IsInside(head));
 
+        // Extend only toward the plaza. Keep the original exit and interior tests intact.
+        internal bool AtWelcome(Vector3 head, float margin=0f)
+        {
+            if(CanEnterAt(head)) return true;
+            var p=entrance.transform.InverseTransformPoint(head)-entrance.center;
+            var h=entrance.size*.5f;
+            return Mathf.Abs(p.x)<=h.x+margin && Mathf.Abs(p.y)<=h.y && p.z < -h.z && p.z >= -h.z-1f-margin;
+        }
+
         internal bool HasReachedExit(Vector3 head)
         {
             Vector3 local = entrance.transform.InverseTransformPoint(head) - entrance.center;

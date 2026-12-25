@@ -5,8 +5,8 @@ using UnityEngine.SceneManagement;
 
 namespace Kitchen.Training
 {
-    internal enum WesternLesson { Chicken, GasDrill, TomatoPasta }
-    public enum PlazaScreen { Welcome, Exploring, Paused, Doorway, ConfirmExit }
+    internal enum WesternLesson { Chicken, GasDrill }
+    public enum PlazaScreen { Welcome, Exploring, Paused, Doorway, ConfirmExit, Invitation, Starting }
 
     /// <summary>Keeps the plaza and player loaded while the selected training module changes.</summary>
     [DisallowMultipleComponent]
@@ -20,6 +20,8 @@ namespace Kitchen.Training
         [SerializeField] private KitchenLevel residentChinese;
         private KitchenPortal desired;
         private KitchenPortal failed;
+        internal KitchenPortal Invited { get; private set; }
+        private bool approaching;
         private KitchenLevel active;
         private Scene loaded;
         private bool transitioning;
@@ -32,10 +34,18 @@ namespace Kitchen.Training
         private bool clockPaused;
         private float runningTimeScale;
         private bool audioWasPaused;
-        private GameObject gasDrillEntrance, pastaEntrance;
-        private Material westernEntranceText;
         internal WesternLesson SelectedWesternLesson { get; private set; }
-        internal bool IsWesternGasDrill => SelectedWesternLesson == WesternLesson.GasDrill;
+        private Pose beforeEmergency;
+        internal bool GasEmergency { get; private set; }
+        internal bool IsWesternGasDrill => GasEmergency || SelectedWesternLesson == WesternLesson.GasDrill;
+        internal void SetGasEmergency(bool activeNow)
+        {
+            if (activeNow)
+                beforeEmergency = new Pose(new Vector3(head.position.x, locomotion.transform.position.y, head.position.z), locomotion.transform.rotation);
+            else if (active && locomotion)
+                locomotion.PlaceAt(beforeEmergency.position, beforeEmergency.rotation);
+            GasEmergency = activeNow;
+        }
         internal Transform PlayerHead => head;
         private bool HasSelectedLesson => SelectedWesternLesson != WesternLesson.Chicken;
 
@@ -52,37 +62,24 @@ namespace Kitchen.Training
             controllers = locomotion.GetComponentsInChildren<PlazaControllerInput>(true);
             var ui = gameObject.AddComponent<PlazaSessionPanel>();
             ui.Initialize(this, head.GetComponent<Camera>());
+            KitchenRouteSign.BuildMap();
+            gameObject.AddComponent<KitchenInvitation>().Initialize(this,head.GetComponent<Camera>());
             SetScreen(PlazaScreen.Welcome);
-            var western = FindPortal(2);
-            if (western && western.Approach)
-            {
-                westernEntranceText = WesternLessonUi.MakeTextMaterial();
-                gasDrillEntrance = WesternLessonUi.CreateEntrance(western.Approach, new Vector3(-1.33f, 1.38f, -.38f),
-                    "Start gas leak drill", "GAS LEAK DRILL", "Opening shift", westernEntranceText,
-                    () => TryStartWesternLesson(WesternLesson.GasDrill));
-                pastaEntrance = WesternLessonUi.CreateEntrance(western.Approach, new Vector3(-2.25f, 1.38f, -.51f),
-                    "Start tomato pasta", "TOMATO PASTA", "Cooking lesson", westernEntranceText,
-                    () => TryStartWesternLesson(WesternLesson.TomatoPasta));
-            }
 #if UNITY_EDITOR
             if (!Application.isBatchMode && locomotion.TryGetComponent<Unity.XR.CoreUtils.XROrigin>(out var rig))
                 gameObject.AddComponent<PlazaDesktopXr>().Initialize(this, rig);
 #endif
         }
 
-        private void OnDestroy()
+        internal void StartWesternGasDrill()
         {
-            if (westernEntranceText) Destroy(westernEntranceText);
-        }
-
-        private void TryStartWesternLesson(WesternLesson lesson)
-        {
+            if (IsWesternGasDrill || Screen != PlazaScreen.Paused || transitioning || ActiveLevelId != 2) return;
             var western = FindPortal(2);
-            if (IsGameplayBlocked || !head || !locomotion || transitioning || HasSelectedLesson || active || !western ||
-                !Application.CanStreamedLevelBeLoaded(western.ScenePath)) return;
-            SelectedWesternLesson = lesson;
+            if (!western || !Application.CanStreamedLevelBeLoaded(western.ScenePath)) return;
+            SelectedWesternLesson = WesternLesson.GasDrill;
             desired = western;
             failed = null;
+            SetScreen(PlazaScreen.Exploring);
             StartCoroutine(ChangeModule());
         }
 
@@ -103,14 +100,9 @@ namespace Kitchen.Training
         private void Update()
         {
             if (!head) return;
-            if (gasDrillEntrance && gasDrillEntrance.activeSelf == HasSelectedLesson)
-            {
-                gasDrillEntrance.SetActive(!HasSelectedLesson);
-                pastaEntrance.SetActive(!HasSelectedLesson);
-            }
             if (IsGameplayBlocked || transitioning) return;
             // The gas report point lies outside the room; selected western lessons retain their round until explicit exit.
-            if (HasSelectedLesson)
+            if (HasSelectedLesson || GasEmergency)
             {
                 if (retry) StartCoroutine(ChangeModule());
                 return;
@@ -119,6 +111,18 @@ namespace Kitchen.Training
             if (active)
             {
                 var room = FindPortal(active.LevelId);
+                if(approaching)
+                {
+                    if(!room.IsInside(at) || room.HasReachedExit(at))
+                    {
+                        if(room.AtWelcome(at,.45f))
+                        {
+                            if(retry) StartCoroutine(ChangeModule());
+                            return;
+                        }
+                    }
+                    approaching=false;
+                }
                 bool inside = room.IsInside(at) && !room.HasReachedExit(at);
                 if (active == residentChinese && active.ContentRoot.GetComponentInChildren<FriedRiceRound>() is { Fire: true })
                 {
@@ -140,32 +144,53 @@ namespace Kitchen.Training
                 if (retry) StartCoroutine(ChangeModule());
                 return;
             }
-            KitchenPortal destination = null;
-            if (desired && desired.IsInside(at))
+            foreach(var portal in portals)
             {
-                destination = desired;
+                if(!portal || !portal.AtWelcome(at)) continue;
+                if(portal==failed) return;
+                Invited=portal;
+                Debug.Log("[KitchenXR] Door welcome "+portal.LevelId);
+                SetScreen(PlazaScreen.Invitation);
+                return;
             }
-            else
-            {
-                foreach (var portal in portals)
-                {
-                    if (portal && portal.CanEnterAt(at))
-                    {
-                        destination = portal;
-                        break;
-                    }
-                }
-            }
+            failed=null;
+        }
 
-            if (desired != destination)
-            {
-                desired = destination;
-                failed = null;
-                retry = false;
-            }
+        internal void DeclineKitchen()
+        {
+            if(Screen!=PlazaScreen.Invitation || !Invited) return;
+            // Return to a safe point outside the trigger, without turning the player's head.
+            if(Invited.Approach) locomotion.PlaceAt(Invited.Approach.position,locomotion.transform.rotation);
+            else locomotion.PlaceAt(plazaSpawn);
+            Invited=null;
+            SetScreen(PlazaScreen.Exploring);
+        }
 
-            if (desired && desired != failed)
-                StartCoroutine(ChangeModule());
+        internal void AcceptKitchen()
+        {
+            if(Screen!=PlazaScreen.Invitation || !Invited || active || transitioning) return;
+            SetScreen(PlazaScreen.Starting);
+            StartCoroutine(StartAfterCue());
+        }
+
+        private IEnumerator StartAfterCue()
+        {
+            yield return new WaitForSecondsRealtime(1.5f);
+            if(Screen!=PlazaScreen.Starting || !Invited) yield break;
+            desired=Invited;
+            Debug.Log("[KitchenXR] Accepted kitchen "+desired.LevelId);
+            Invited=null;
+            failed=null;
+            retry=false;
+            approaching=true;
+            yield return ChangeModule();
+            if(!active)
+            {
+                approaching=false;
+                if(desired && desired.Approach) locomotion.PlaceAt(desired.Approach);
+                desired=null;
+            }
+            if(Screen==PlazaScreen.Starting) SetScreen(PlazaScreen.Exploring);
         }
 
         internal void StartExploring()
@@ -184,7 +209,8 @@ namespace Kitchen.Training
         {
             if (!active || (Screen != PlazaScreen.Paused && Screen != PlazaScreen.Doorway)) return;
             var portal = FindPortal(active.LevelId);
-            if (!HasSelectedLesson && (portal.HasReachedExit(head.position) ||
+            if (!HasSelectedLesson && !GasEmergency && !(approaching && portal.AtWelcome(head.position,.45f)) &&
+                (portal.HasReachedExit(head.position) ||
                 !portal.IsInside(head.position) && (wasInside || !portal.IsAtEntrance(head.position))))
             {
                 if (hasInsidePose) locomotion.PlaceAt(lastInside.position, lastInside.rotation);
@@ -244,6 +270,8 @@ namespace Kitchen.Training
         /// <summary>Ends the current round after the player confirms exit.</summary>
         public void ReturnToPlaza()
         {
+            Invited=null;
+            approaching=false;
             if (locomotion && plazaSpawn) locomotion.PlaceAt(plazaSpawn);
             SelectedWesternLesson = WesternLesson.Chicken;
             desired = null;
@@ -259,6 +287,7 @@ namespace Kitchen.Training
             if (!active || IsGameplayBlocked || transitioning || !locomotion || IsWesternGasDrill) return false;
             var next = FindPortal(active.LevelId + 1);
             if (!next || !next.Approach) return false;
+            approaching=false;
             locomotion.PlaceAt(next.Approach);
             SelectedWesternLesson = WesternLesson.Chicken;
             desired = null;
@@ -278,6 +307,7 @@ namespace Kitchen.Training
         private IEnumerator ChangeModule()
         {
             transitioning = true;
+            GasEmergency = false;
             retry = false;
 
             if (active)

@@ -21,10 +21,11 @@ namespace Kitchen.Training
         private Outcome outcome;
         private KitchenHinge vent, burner;
         private XRSimpleInteractable lightSwitch, extractor, staff, phone;
-        private GameObject noticeBoard, endPanel, flash, veil;
+        private GameObject flash, veil;
         private Transform flashCore;
         private readonly Transform[] sparks = new Transform[8];
-        private TextMesh notice, endTitle, endDetails;
+        private TrainingRoundPanel safetyCard;
+        private bool endingShown;
         private AudioSource leakAudio, effectsAudio;
         private AudioClip hiss, burst;
         private Material drillMaterial, textMaterial;
@@ -33,11 +34,81 @@ namespace Kitchen.Training
         private float outcomeTime;
         private string ignitionAction;
 
+        // The scene component schedules one interruption. A short-lived child owns
+        // its switches and effects so returning to the recipe preserves the round.
+        private bool interrupt, scheduled;
+        private float remaining, initialDial;
+        private WesternKitchenTraining chicken;
+        private TrainingRoundPanel recipe;
+        private readonly System.Collections.Generic.List<Behaviour> suspended = new();
+
+        private void TickSchedule()
+        {
+            if (!scheduled || !router || router.IsGameplayBlocked || router.IsWesternGasDrill) return;
+            if (!chicken || !chicken.CanInterrupt) return;
+            remaining -= Time.deltaTime;
+            if (remaining > 0) return;
+            foreach (var hand in router.PlayerHead.GetComponentInParent<Unity.XR.CoreUtils.XROrigin>()
+                .GetComponentsInChildren<UnityEngine.XR.Interaction.Toolkit.Interactors.XRDirectInteractor>())
+                if (hand.hasSelection) return;
+
+            scheduled = false;
+            router.SetGasEmergency(true);
+            var incident = new GameObject("Mid-service gas emergency");
+            incident.transform.SetParent(transform, false);
+            var drill = incident.AddComponent<WesternGasDrill>();
+            drill.interrupt = true;
+            drill.recipe = GetComponent<TrainingRoundPanel>();
+            if (drill.recipe) drill.recipe.SetVisible(false);
+            drill.SuspendTools(transform);
+            drill.SuspendTools(router.ActiveLevel.Room);
+            Debug.Log("[KitchenXR] Gas emergency during " + router.SelectedWesternLesson);
+        }
+
+        private void SuspendTools(Transform root)
+        {
+            foreach (var item in root.GetComponentsInChildren<XRBaseInteractable>())
+            {
+                if (!item.enabled || item is KitchenHinge) continue;
+                suspended.Add(item);
+                item.enabled = false;
+            }
+        }
+
+        private void RestoreTools()
+        {
+            foreach (var item in suspended) if (item) item.enabled = true;
+            suspended.Clear();
+        }
+
+        private void OnDisable() => RestoreTools();
+
+        private void FinishIncident()
+        {
+            if (!interrupt || outcome != Outcome.Reported)
+            {
+                router.RetryCurrent();
+                return;
+            }
+            RestoreTools();
+            if (recipe) recipe.SetVisible(true);
+            router.SetGasEmergency(false);
+            Debug.Log("[KitchenXR] Simulated all-clear. Recipe resumed.");
+            gameObject.SetActive(false);
+            Destroy(gameObject);
+        }
+
         private void Start()
         {
             router = GetComponentInParent<KitchenLevel>().Router;
-            if (!router || !router.IsWesternGasDrill)
+            if (!router) return;
+            if (!router.IsWesternGasDrill)
+            {
+                chicken = GetComponent<WesternKitchenTraining>();
+                remaining = UnityEngine.Random.Range(45f, 100f);
+                scheduled = true;
                 return;
+            }
 
             surfaces = new MaterialPropertyBlock();
             drillMaterial = new Material(Shader.Find("Universal Render Pipeline/Unlit"));
@@ -46,8 +117,14 @@ namespace Kitchen.Training
                 if (switchgear.name == "Burner 1 Dial")
                     burner = switchgear;
 
+            initialDial = burner ? burner.Angle : 0f;
             BuildControls();
             BuildEffects();
+            if (interrupt)
+            {
+                initialized = true;
+                return;
+            }
             var start = new GameObject("Opening shift start").transform;
             start.SetParent(transform, false);
             start.localPosition = new Vector3(-.48f, 0f, -1.93f);
@@ -57,7 +134,8 @@ namespace Kitchen.Training
 
         private void Update()
         {
-            if (!initialized || (router && router.IsGameplayBlocked))
+            if (scheduled) { TickSchedule(); return; }
+            if (!initialized || !router || router.IsGameplayBlocked)
                 return;
 
             if (outcome != Outcome.Active)
@@ -66,7 +144,7 @@ namespace Kitchen.Training
                 return;
             }
 
-            if (burner && Mathf.Abs(burner.Angle) >= 12f)
+            if (burner && Mathf.Abs(burner.Angle - initialDial) >= 12f)
             {
                 TriggerIgnitionEnding("You operated the stove ignition.");
                 return;
@@ -75,12 +153,10 @@ namespace Kitchen.Training
             ventOpened |= Mathf.Abs(vent.Angle) >= 44f;
             bool outside = IsAtReportPoint();
             phone.enabled = outside;
-            if (outside)
-                notice.text = "OUTDOOR REPORT POINT\nUse the simulated phone.";
-            else if (ventOpened)
-                notice.text = "PASSIVE VENT OPEN\nThe source may still be leaking.\nLeave and report from outside.";
-            else if (staffWarned)
-                notice.text = "STAFF WARNED\nContinue to the outdoor report point.";
+            safetyCard.Task(outside?"Call for help":"Smell gas?",0,outside?Pic.Phone:Pic.Warning,
+                outside?"Use the practice phone outside.":"Leave the kitchen. Find the blue-green spot outside.",
+                outside?"You are at the meeting spot.":staffWarned?"You warned the team. Stay outside.":ventOpened?
+                "Gas may still be leaking. Stay away from switches.":"Do not touch switches or appliances.",true);
         }
 
         private void LateUpdate()
@@ -102,11 +178,8 @@ namespace Kitchen.Training
 
         private void BuildControls()
         {
-            noticeBoard = Panel("Opening shift briefing", new Vector3(-.45f, 1.69f, -.86f),
-                Quaternion.identity, new Vector3(1.14f, .45f, .035f), Slate);
-            notice = AddText(noticeBoard.transform, "Incident status",
-                "OPENING SHIFT\nA coworker reports a fuel-gas odor.\nAssess the area and act.",
-                new Vector3(0f, 0f, -.021f), .010f, Ivory);
+            safetyCard=gameObject.AddComponent<TrainingRoundPanel>();
+            safetyCard.Initialize(Camera.main,0);
 
             lightSwitch = ActionPlate("Light switch", "LIGHT SWITCH", new Vector3(1.56f, 1.26f, -2.90f), 180f,
                 Slate, () => TriggerIgnitionEnding("You operated an electrical light switch."));
@@ -125,15 +198,6 @@ namespace Kitchen.Training
             phone = ActionPlate("Outdoor simulated report", "SIMULATE REPORT", ReportPosition, 180f, Teal, Report);
             phone.enabled = false;
 
-            endPanel = Panel("Gas leak debrief", Vector3.zero, Quaternion.identity, new Vector3(1.30f, .72f, .035f), Slate);
-            endTitle = AddText(endPanel.transform, "Debrief title", string.Empty, new Vector3(0f, .268f, -.023f), .011f, Ivory);
-            endDetails = AddText(endPanel.transform, "Debrief details", string.Empty,
-                new Vector3(0, .044f, -.024f), .008f, Ivory);
-            PanelAction(endPanel.transform, "Replay gas drill", "RETRY DRILL",
-                new Vector3(-.29f, -.237f, -.033f), Teal, () => router.RetryCurrent());
-            PanelAction(endPanel.transform, "Leave gas drill", "RETURN TO PLAZA",
-                new Vector3(.29f, -.237f, -.033f), Teal, router.ReturnToPlaza);
-            endPanel.SetActive(false);
         }
 
         private void BuildManualVent()
@@ -229,7 +293,7 @@ namespace Kitchen.Training
 
         private void UpdateEnding()
         {
-            if (endPanel.activeSelf || !router.PlayerHead)
+            if (endingShown || !router.PlayerHead)
                 return;
             leakAudio.Stop();
             phone.enabled = false;
@@ -237,7 +301,6 @@ namespace Kitchen.Training
             lightSwitch.enabled = false;
             extractor.enabled = false;
             vent.enabled = false;
-            noticeBoard.SetActive(false);
 
             if (outcome == Outcome.Ignited)
             {
@@ -246,26 +309,17 @@ namespace Kitchen.Training
                 veil.SetActive(elapsed >= .16f && elapsed < .68f);
                 if (elapsed < .68f)
                     return;
-                endTitle.text = "GAS IGNITION • DRILL FAILED";
-                endDetails.text = ignitionAction +
-                    "\nA spark ignited gas in this simulation.\nLeave without operating switches or appliances.\nReport only from a safe outdoor location.";
+                safetyCard.Task("Try again",0,Pic.Warning,ignitionAction+" Leave without touching switches.","",true);
             }
             else
             {
-                endTitle.text = "SAFE OUTDOOR REPORT";
-                endDetails.text = "You left the kitchen and reported from outside.\n" +
-                    (ventOpened ? "Passive vent opened during exit.\n" : string.Empty) +
-                    (staffWarned ? "Nearby staff warned.\n" : string.Empty) +
-                    "Keep clear until trained responders give clearance.";
+                safetyCard.Task("Great job!",0,Pic.Check,interrupt?
+                    "You called from outside! The team says it is safe to go back.":
+                    "You called from outside! Wait for the team to say it is safe.");
             }
-
-            var head = router.PlayerHead;
-            var forward = Vector3.ProjectOnPlane(head.forward, Vector3.up).normalized;
-            if (forward.sqrMagnitude < .01f)
-                forward = transform.forward;
-            endPanel.transform.SetPositionAndRotation(head.position + forward * .84f - Vector3.up * .055f,
-                Quaternion.LookRotation(forward, Vector3.up));
-            endPanel.SetActive(true);
+            endingShown=true;
+            safetyCard.SetActions((interrupt && outcome==Outcome.Reported?"Keep cooking":"Try again",FinishIncident),
+                ("Plaza",router.ReturnToPlaza));
         }
 
         private void UpdateIgnitionEffect(float elapsed)
@@ -311,7 +365,7 @@ namespace Kitchen.Training
             var root = new GameObject(title);
             root.transform.SetParent(transform, false);
             root.transform.SetLocalPositionAndRotation(at, rotation);
-            Block(root.transform, title + " face", PrimitiveType.Cube, Vector3.zero, size, color);
+            WesternLessonUi.RaySurface(Block(root.transform, title + " face", PrimitiveType.Cube, Vector3.zero, size, color));
             return root;
         }
 

@@ -12,7 +12,7 @@ namespace Kitchen.Training
     [DisallowMultipleComponent]
     public sealed partial class WesternKitchenTraining : MonoBehaviour
     {
-        private enum Location { Hidden, Shelf, Free, Prep, Pan, HeldByTongs, Plate }
+        private enum Location { Hidden, Shelf, Free, Prep, Pan, HeldByTongs, Plate, Waste }
 
         private sealed class Food
         {
@@ -20,6 +20,7 @@ namespace Kitchen.Training
             public XRGrabInteractable Grab;
             public Rigidbody Body;
             public Location Where;
+            public float wasteUntil;
             public Vector3 Shelf;
             public XRGrabInteractable Carrier;
             public MeshRenderer[] Visuals;
@@ -44,14 +45,16 @@ namespace Kitchen.Training
         private readonly HashSet<WesternItem> washTray = new();
         private readonly List<Material> materials = new();
         private KitchenLevel level;
-        private WesternTrainingControls controls;
         private Transform room;
         private Transform rawZone, saladBoard, saladBowl, saladStation, panZone, washZone, wasteZone, passZone;
         private KitchenHinge leftDoor, rightDoor, burner, faucet;
         private XRGrabInteractable pan, spatula, shaker, knife;
         private Food chicken, salad;
-        private GameObject wash, sanitize, cleanCounter, review, serve, returnTools, next;
-        private bool probeInside, started, contaminationDemonstrated;
+        private GameObject cloth;
+        private bool probeInside, started;
+        internal bool CanInterrupt => started && !round.Completed && !round.DecisionPending &&
+            round.Recovery == WesternRecovery.None && round.FirstAid == WesternFirstAid.None &&
+            !round.UnsafeFood && (chicken.Where != Location.Shelf || salad.Where != Location.Shelf);
         private MeshRenderer knifeBlade;
         private Bounds bladeBounds;
         private XRDirectInteractor[] cuttingHands = Array.Empty<XRDirectInteractor>();
@@ -69,7 +72,6 @@ namespace Kitchen.Training
             if (level.Router && level.Router.SelectedWesternLesson != WesternLesson.Chicken)
                 return;
 
-            controls = GetComponent<WesternTrainingControls>();
             room = level.Room;
             if (!room)
                 return;
@@ -100,7 +102,8 @@ namespace Kitchen.Training
             RegisterTool(WesternItem.Plate, Find("Serving Plate").GetComponent<XRGrabInteractable>());
             RegisterTool(WesternItem.Probe, CreateProbe());
             shaker = CreateShaker();
-            foreach (var tool in new[] { knife, pan, spatula, shaker })
+            PrepareKnives();
+            foreach (var tool in new[] { pan, spatula, shaker })
                 cookingToolHomes.Add(tool, new Pose(tool.transform.position, tool.transform.rotation));
             pan.selectExited.AddListener(OnFryingPanReleased);
             if (PanReady) DockFryingPan();
@@ -115,7 +118,7 @@ namespace Kitchen.Training
             ConfigureCutting();
 
             BuildGuide();
-            BuildButtons();
+            BuildStationProps();
             started = true;
         }
 
@@ -123,7 +126,8 @@ namespace Kitchen.Training
         {
             if (spatula)
                 spatula.activated.RemoveListener(Flip);
-            if (cutBlood) Destroy(cutBlood);
+            ClearTreatment();
+            if (meatHandle) meatHandle.SetPropertyBlock(originalHandle);
             if (pan)
                 pan.selectExited.RemoveListener(OnFryingPanReleased);
             foreach (var station in new[] { saladBoard, saladBowl })
@@ -157,7 +161,12 @@ namespace Kitchen.Training
 
         private void Update()
         {
-            if (level && level.Router && level.Router.IsGameplayBlocked) return;
+            if (level && level.Router && (level.Router.IsGameplayBlocked || level.Router.IsWesternGasDrill)) return;
+            if (started && !round.Completed)
+            {
+                AutoWaste(chicken);
+                AutoWaste(salad);
+            }
             if (!started || round.Completed || round.DecisionPending)
             {
                 if (started) RefreshGuide();
@@ -170,6 +179,13 @@ namespace Kitchen.Training
             TrackFood(chicken);
             TrackFood(salad);
             TrackCutting();
+            TrackStationWork();
+            if (round.FirstAid != WesternFirstAid.None)
+            {
+                TrackFloors();
+                RefreshGuide();
+                return;
+            }
             TrackTongs(WesternItem.RawTongs);
             TrackTongs(WesternItem.CleanTongs);
             TrackProbe();
@@ -186,27 +202,20 @@ namespace Kitchen.Training
         private Vector3 PanFoodPoint => pan.transform.position + room.up * .071f;
         private Vector3 CutPoint => saladBoard.position + room.up * .055f;
         private Vector3 BowlPoint => saladBowl.position + room.up * .055f;
-        private Vector3 CleanSupply => saladStation.position + room.right * .29f + room.up * .10f;
         private Vector3 Waste => wasteZone.position + room.up * .10f;
         private Vector3 WashTray => washZone.position + room.right * .33f + room.up * .16f;
         private static bool Near(Vector3 a, Vector3 b, float radius) => (a - b).sqrMagnitude < radius * radius;
 
-        private void BuildButtons()
+        private void BuildStationProps()
         {
-            wash = controls.CreateButton(roomAnchor, new Vector3(-2.64f, 1.24f, 2.92f), "Wash hands", "water", WashHands);
-            sanitize = controls.CreateButton(roomAnchor, new Vector3(-2.23f, 1.24f, 2.92f), "Sanitize tool", "reset", Sanitize);
-            cleanCounter = controls.CreateButton(roomAnchor, new Vector3(-.28f, 1.23f, .49f), "Clean prep surface", "water", CleanPrepSurface);
-            review = controls.CreateButton(roomAnchor, new Vector3(-.64f, 1.24f, .47f), "Review contacts", "alert", round.ReviewContacts);
-            serve = controls.CreateButton(roomAnchor, new Vector3(1.43f, 1.31f, -.21f), "Serve dish", "prep",
-                () => round.Serve(Near(tools[WesternItem.Plate].Grab.transform.position, passZone.position, .21f)));
-            returnTools = controls.CreateButton(roomAnchor, new Vector3(.40f, 1.31f, -.21f), "Return tools", "reset", ReturnTools);
-            next = controls.AddNextButton();
-            next.SetActive(false);
+            cloth=Shape(transform,PrimitiveType.Cube,Vector3.zero,new Vector3(.14f,.021f,.095f),new Color(.2f,.82f,.74f));
+            cloth.name="Cleaning pad";
+            cloth.SetActive(false);
         }
 
         private void Flip(UnityEngine.XR.Interaction.Toolkit.ActivateEventArgs _)
         {
-            if (started && Near(spatula.transform.position, PanFoodPoint, .36f))
+            if (started && !level.Router.IsWesternGasDrill && Near(spatula.transform.position, PanFoodPoint, .36f))
                 round.Flip(PanReady);
         }
 
@@ -227,6 +236,8 @@ namespace Kitchen.Training
 
         private void TrackCutting()
         {
+            TrackBlade(meatKnife, meatBlade, WesternItem.MeatKnife);
+            TrackBlade(knife, knifeBlade, WesternItem.VegetableKnife);
             if (!knifeBlade || !knife.isSelected || round.Step != WesternStep.Cut ||
                 round.FirstAid != WesternFirstAid.None || salad.Where != Location.Prep ||
                 !Near(salad.Transform.position, CutPoint, .24f))
@@ -237,25 +248,6 @@ namespace Kitchen.Training
             }
 
             Transform blade = knifeBlade.transform;
-            foreach (var hand in cuttingHands)
-            {
-                if (!hand || !hand.isActiveAndEnabled || knife.IsSelected(hand) ||
-                    !hand.TryGetComponent<SphereCollider>(out var handVolume))
-                    continue;
-
-                Vector3 palm = handVolume.transform.TransformPoint(handVolume.center);
-                Vector3 contact = blade.TransformPoint(bladeBounds.ClosestPoint(blade.InverseTransformPoint(palm)));
-                float radius = handVolume.radius * Mathf.Max(Mathf.Abs(handVolume.transform.lossyScale.x),
-                    Mathf.Abs(handVolume.transform.lossyScale.y), Mathf.Abs(handVolume.transform.lossyScale.z));
-                if (Near(contact, palm, radius) && round.CutHand())
-                {
-                    ShowCutBlood(hand, contact);
-                    chopArmed = false;
-                    previousBladeHeight = float.PositiveInfinity;
-                    return;
-                }
-            }
-
             float height = knifeBlade.bounds.min.y;
             var vegetables = salad.Grab.GetComponent<BoxCollider>();
             if (!vegetables) return;
@@ -280,59 +272,63 @@ namespace Kitchen.Training
             previousBladeHeight = height;
         }
 
-        private void ShowCutBlood(XRDirectInteractor hand, Vector3 contact)
-        {
-            if (cutBlood) Destroy(cutBlood);
-            cutBlood = new GameObject("Simulated hand cut");
-            cutBlood.transform.SetParent(hand.transform, false);
-            var visual = hand.transform.Find("Hand Visual");
-            if (visual && visual.TryGetComponent<MeshRenderer>(out var renderer))
-                contact = renderer.bounds.ClosestPoint(contact);
-            cutBlood.transform.position = contact;
-            Color blood = new(.54f, .025f, .035f);
-            Shape(cutBlood.transform, PrimitiveType.Sphere, Vector3.zero, new Vector3(.019f, .012f, .019f), blood);
-            for (int i = 0; i < bloodDrops.Length; i++)
-                bloodDrops[i] = Shape(cutBlood.transform, PrimitiveType.Sphere, Vector3.zero, new Vector3(.008f, .013f, .008f), blood);
-        }
-
-        private void UpdateCutBlood()
-        {
-            if (!cutBlood) return;
-            if (round.FirstAid is WesternFirstAid.Glove or WesternFirstAid.Discard or WesternFirstAid.CleanBoard or WesternFirstAid.None)
-            {
-                Destroy(cutBlood);
-                cutBlood = null;
-                return;
-            }
-            bool bleeding = round.FirstAid == WesternFirstAid.Pressure;
-            for (int i = 0; i < bloodDrops.Length; i++)
-            {
-                bloodDrops[i].SetActive(bleeding);
-                float fall = Mathf.Repeat(Time.time * 2f + i / (float)bloodDrops.Length, 1f);
-                bloodDrops[i].transform.position = cutBlood.transform.position + Vector3.down * (.10f * fall);
-            }
-        }
-
         private void CleanPrepSurface()
         {
             if (round.FirstAid == WesternFirstAid.CleanBoard)
+            {
                 round.AdvanceFirstAid(WesternFirstAid.CleanBoard);
+                ClearTreatment();
+            }
             else
                 round.CleanCounter();
         }
 
-        private void WashHands()
+        private float washTime, reviewTime, sanitizeTime, scrubDistance;
+        private Vector3 lastWipe;
+        private XRDirectInteractor wipingHand;
+
+        private XRDirectInteractor FreeHandNear(Vector3 point,float radius)
         {
-            if (Mathf.Abs(faucet.Angle) < 10f)
+            foreach(var hand in cuttingHands)
+                if(hand && hand.isActiveAndEnabled && !hand.hasSelection && Near(hand.transform.position,point,radius))
+                    return hand;
+            return null;
+        }
+
+        private void TrackStationWork()
+        {
+            bool cleaning=round.FirstAid==WesternFirstAid.CleanBoard || round.Recovery==WesternRecovery.Counter;
+            var hand=cleaning ? FreeHandNear(CutPoint,.28f) : null;
+            cloth.SetActive(hand);
+            if(hand)
             {
-                Notice("Open the sink faucet first.");
+                var offset=Vector3.ClampMagnitude(Vector3.ProjectOnPlane(hand.transform.position-CutPoint,room.up),.17f);
+                cloth.transform.SetPositionAndRotation(CutPoint+offset,room.rotation);
+                if(wipingHand==hand)
+                    scrubDistance+=Mathf.Min((offset-lastWipe).magnitude,Time.deltaTime*.75f);
+                lastWipe=offset;
+                if(scrubDistance>=.26f) { CleanPrepSurface(); scrubDistance=0; }
+            }
+            else if(!cleaning) scrubDistance=0;
+            wipingHand=hand;
+            if(round.FirstAid!=WesternFirstAid.None) return;
+
+            if(round.Recovery==WesternRecovery.Review)
+            {
+                reviewTime=FreeHandNear(BowlPoint,.30f) ? reviewTime+Time.deltaTime : 0;
+                if(reviewTime>.6f) { round.ReviewContacts(); reviewTime=0; }
                 return;
             }
+            bool washNow=round.Recovery is WesternRecovery.FirstWash or WesternRecovery.FinalWash ||
+                (round.Recovery==WesternRecovery.None && round.Step==WesternStep.Wash);
+            washTime=washNow && Mathf.Abs(faucet.Angle)>=10f && FreeHandNear(Basin,.21f) ? washTime+Time.deltaTime : 0;
+            if(washTime>=.7f) { round.WashHands(); washTime=0; return; }
 
-            bool replacing = round.Recovery == WesternRecovery.FinalWash;
-            round.WashHands();
-            if (replacing && round.Recovery == WesternRecovery.None)
-                Supply(salad, room.InverseTransformPoint(CleanSupply));
+            // The isolated tool must still be in the tray. Keep this gesture
+            // separate from rinsing a hand under the adjacent faucet.
+            bool canSanitize=round.Recovery is WesternRecovery.None or WesternRecovery.Sanitize;
+            sanitizeTime=canSanitize && washTray.Count>0 && FreeHandNear(WashTray,.16f) ? sanitizeTime+Time.deltaTime : 0;
+            if(sanitizeTime>=.7f) { Sanitize(); sanitizeTime=0; }
         }
 
         private void Sanitize()
@@ -358,22 +354,6 @@ namespace Kitchen.Training
             Notice("Release the unsafe tool in the marked wash tray first.");
         }
 
-        private void ReturnTools()
-        {
-            if (round.Completed || round.DecisionPending) return;
-            foreach (var entry in tools)
-            {
-                var tool = entry.Value;
-                if (!tool.Grab.isSelected && !washTray.Contains(entry.Key))
-                    DockToolHome(tool);
-            }
-            foreach (var entry in cookingToolHomes)
-                if (entry.Key && !entry.Key.isSelected && (entry.Key != pan || !round.InPan))
-                    MoveGrab(entry.Key, entry.Value.position, entry.Value.rotation);
-            if (PanReady) DockFryingPan();
-            Notice("Tools returned to their stations. Contamination still requires cleaning.");
-        }
-
         private void RegisterTool(WesternItem item, XRGrabInteractable grab)
         {
             tools.Add(item, new Tool
@@ -391,7 +371,7 @@ namespace Kitchen.Training
                 tool.HomeDocked = false;
             };
             UnityEngine.Events.UnityAction<UnityEngine.XR.Interaction.Toolkit.SelectExitEventArgs>
-                exit = _ => TryDock(item);
+                exit = args => TryDock(item, !args.isCanceled);
             grab.selectEntered.AddListener(enter);
             grab.selectExited.AddListener(exit);
             toolUnbind[item] = () =>
@@ -404,7 +384,7 @@ namespace Kitchen.Training
 
         private readonly Dictionary<WesternItem, Action> toolUnbind = new();
 
-        private void TryDock(WesternItem item)
+        private void TryDock(WesternItem item, bool released)
         {
             var tool = tools[item];
             if (tool.RestoreAfterDock)
@@ -413,12 +393,22 @@ namespace Kitchen.Training
                 tool.RestoreAfterDock = false;
             }
             if (!started || !isActiveAndEnabled) return;
+            if (released && item==WesternItem.Plate && !round.DecisionPending && round.Step==WesternStep.Serve &&
+                !level.Router.IsGameplayBlocked && !level.Router.IsWesternGasDrill &&
+                Near(tool.Grab.transform.position,passZone.position,.32f) && round.Serve(true))
+            {
+                MoveTool(tool,passZone.position,tool.Rotation);
+                tool.Grab.GetComponent<Rigidbody>().isKinematic=true;
+                tool.HomeDocked=true;
+                return;
+            }
             if (Near(tool.Grab.transform.position, tool.Home, .14f))
             {
                 DockToolHome(tool);
                 return;
             }
-            if (round.DecisionPending || !Near(tool.Grab.transform.position, WashTray, .29f) || !round.Isolate(item))
+            bool reDock = item==round.SourceTool && (round.Recovery is WesternRecovery.FirstWash or WesternRecovery.Counter or WesternRecovery.Sanitize);
+            if (round.DecisionPending || !Near(tool.Grab.transform.position, WashTray, .29f) || (!reDock && !round.Isolate(item)))
                 return;
 
             washTray.Add(item);
@@ -511,7 +501,7 @@ namespace Kitchen.Training
                 var grab = entry.Key;
                 if (!grab || grab.isSelected) continue;
                 Vector3 local = room.InverseTransformPoint(grab.transform.position);
-                if (local.y < .125f || Mathf.Abs(local.x) > 4.6f || local.z < -4.9f || local.z > 3.7f)
+                if (local.y < -.24f || Mathf.Abs(local.x) > 4.6f || local.z < -4.9f || local.z > 3.7f)
                 {
                     MoveGrab(grab, entry.Value.position, entry.Value.rotation);
                     if (grab == pan && PanReady) DockFryingPan();
@@ -523,6 +513,26 @@ namespace Kitchen.Training
         {
             Vector3 local = room.InverseTransformPoint(point);
             return new Vector3(Mathf.Clamp(local.x, -4.4f, 4.4f), .075f, Mathf.Clamp(local.z, -4.7f, 3.3f));
+        }
+
+        private void AutoWaste(Food food)
+        {
+            if (food.Where == Location.Waste)
+            {
+                if (Time.time < food.wasteUntil || !round.Discard(food.Item)) return;
+                Supply(food, food.Shelf);
+                Notice("Fresh " + food.Item + " is in the refrigerator.");
+                return;
+            }
+            if (food.Where != Location.Free || food.Grab.isSelected ||
+                room.InverseTransformPoint(food.Transform.position).y >= .104f) return;
+
+            round.Fall(food.Item);
+            food.Carrier = null;
+            food.wasteUntil = Time.time + 2f;
+            Pin(food, Location.Waste, room.TransformPoint(FloorRecoveryPoint(food.Transform.position)), room.rotation);
+            SetFoodSelectable(food, false);
+            Debug.Log("[KitchenXR] Auto waste: " + food.Item);
         }
 
         private void TrackFood(Food food)
@@ -556,13 +566,16 @@ namespace Kitchen.Training
                     SetFoodPosition(food, TongTip(food.Carrier), food.Carrier.transform.rotation);
                     break;
                 case Location.Free:
-                    float height = room.InverseTransformPoint(point).y;
-                    if (!food.Grab.isSelected && height < .104f &&
-                        (round.Fall(food.Item) || height < -.24f))
-                        Pin(food, Location.Free, room.TransformPoint(FloorRecoveryPoint(point)), room.rotation);
+                    if (!food.Grab.isSelected && round.IsUnsafe(food.Item) && Near(point, Waste, .28f) && round.Discard(food.Item))
+                    {
+                        Supply(food, food.Shelf);
+                        Notice("Fresh portion in the refrigerator.");
+                    }
                     break;
             }
 
+            if (round.IsUnsafe(food.Item) && food.Where == Location.Prep && !food.Grab.enabled)
+                SetFoodSelectable(food, true);
             if (food.Item == WesternItem.Chicken)
             {
                 float cooked = Mathf.Clamp01((round.FirstSide + round.SecondSide) / 5.5f);
@@ -622,7 +635,7 @@ namespace Kitchen.Training
 
         private void TryCarry(Food food, Tool tool)
         {
-            if (round.Recovery != WesternRecovery.None || round.IsUnsafe(food.Item) ||
+            if (food.Where == Location.Waste || round.FirstAid != WesternFirstAid.None || round.Recovery != WesternRecovery.None || round.IsUnsafe(food.Item) ||
                 round.HasFallen(tool == tools[WesternItem.RawTongs] ? WesternItem.RawTongs : WesternItem.CleanTongs) ||
                 food.Grab.isSelected || chicken.Carrier == tool.Grab || salad.Carrier == tool.Grab)
                 return;
@@ -657,16 +670,9 @@ namespace Kitchen.Training
             Vector3 point = food.Transform.position;
             if (Near(point, Waste, .28f) && round.Discard(food.Item))
             {
-                if (food.Item == WesternItem.Salad && round.Recovery != WesternRecovery.None)
-                {
-                    food.Where = Location.Hidden;
-                    food.Grab.gameObject.SetActive(false);
-                }
-                else
-                {
-                    Vector3 supply = food.Item == WesternItem.Chicken ? food.Shelf : room.InverseTransformPoint(CleanSupply);
-                    Supply(food, supply);
-                }
+                food.Carrier = null;
+                Supply(food, food.Shelf);
+                Notice("Fresh " + food.Item + " in the refrigerator.");
                 return;
             }
 

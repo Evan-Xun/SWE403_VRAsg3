@@ -7,17 +7,29 @@ namespace Kitchen.Training
     {
         private PlazaLevelRouter router;
         private Camera view;
+        private PlazaLocomotion player;
+        private bool placed, recenterHeld;
+        private float trackedTime, waitingTime;
         private RectTransform welcome, toolbar, dialog;
         private Text title, message;
+        private Button gasButton;
+        private bool pendingDrill;
         private Button continueButton, pauseButton, exitButton, cancelButton, confirmButton;
 
         internal void Initialize(PlazaLevelRouter levelRouter, Camera camera)
         {
             router = levelRouter;
             view = camera;
+            player = view.GetComponentInParent<PlazaLocomotion>();
             BuildWelcome();
             BuildToolbar();
             BuildDialog();
+            gameObject.AddComponent<KitchenBoard>().Setup(router, view, toolbar);
+            if (KitchenBoard.IsHeadset(view))
+            {
+                KitchenBoard.ApplyOverlay(dialog);
+                KitchenBoard.ApplyOverlay(welcome);
+            }
             router.ScreenChanged += Refresh;
             router.ActiveLevelChanged += OnLevelChanged;
             Refresh(router.Screen);
@@ -35,11 +47,8 @@ namespace Kitchen.Training
         private void LateUpdate()
         {
             if (!view) return;
-            if (welcome.gameObject.activeSelf)
-                PlaceInViewport(welcome, new Vector2(.5f, .5f), Vector2.zero, new Vector2(.58f, .62f), 1.45f);
+            if (welcome.gameObject.activeSelf) UpdateWelcome();
             if (dialog.gameObject.activeSelf) WarmTrainingUi.Place(dialog, view.transform, new Vector3(0, .015f, 1.25f), .00128f);
-            if (toolbar.gameObject.activeSelf)
-                PlaceInViewport(toolbar, new Vector2(.977f, .968f), new Vector2(.5f, .5f), new Vector2(.175f, .084f), 1.11f);
         }
 
         // Compute the world-space card from its viewport bounds so the XR ray stays interactive
@@ -57,71 +66,133 @@ namespace Kitchen.Training
             card.localScale = Vector3.one * scale;
         }
 
+        private void UpdateWelcome()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            var hmd = UnityEngine.XR.InputDevices.GetDeviceAtXRNode(UnityEngine.XR.XRNode.Head);
+            waitingTime += Time.unscaledDeltaTime;
+            bool tracking = hmd.TryGetFeatureValue(UnityEngine.XR.CommonUsages.isTracked, out bool tracked) && tracked;
+            trackedTime = tracking ? trackedTime + Time.unscaledDeltaTime : 0f;
+            // Keep Start accessible even if the runtime doesn't publish isTracked.
+            if (trackedTime < .2f && waitingTime < 1.5f) return;
+            bool recenter = Primary(UnityEngine.XR.XRNode.RightHand) || Primary(UnityEngine.XR.XRNode.LeftHand);
+            bool pressed = recenter && !recenterHeld;
+            recenterHeld = recenter;
+            if (placed && !pressed) return;
+            player.CalibrateHeight();
+            Vector3 facing = Vector3.ProjectOnPlane(view.transform.forward, Vector3.up);
+            if (facing.sqrMagnitude < .01f) facing = player.transform.forward;
+            welcome.SetPositionAndRotation(view.transform.position + facing.normalized * 1.55f - Vector3.up * .08f,
+                Quaternion.LookRotation(facing, Vector3.up));
+            welcome.localScale = Vector3.one * .00165f;
+#else
+            if (placed) return;
+            PlaceInViewport(welcome, new Vector2(.5f, .5f), Vector2.zero, new Vector2(.58f, .62f), 1.45f);
+#endif
+            placed = true;
+            Debug.Log("[KitchenXR] Welcome panel anchored.");
+        }
+
+        private static bool Primary(UnityEngine.XR.XRNode hand) =>
+            UnityEngine.XR.InputDevices.GetDeviceAtXRNode(hand)
+                .TryGetFeatureValue(UnityEngine.XR.CommonUsages.primaryButton, out bool down) && down;
+
+        private bool pendingRetry;
+        private Button retry;
+        private KitchenArt dialogArt;
+
         private void BuildWelcome()
         {
-            welcome = WarmTrainingUi.Canvas(transform, view, "Welcome panel", new Vector2(856, 460), 31);
-            WarmTrainingUi.Frame(welcome, WarmTrainingUi.Paper);
-            // An oven badge echoes the rounded appliances and warm cabinetry in the plaza.
-            WarmTrainingUi.Shape(welcome, "Oven badge", new Vector2(0, 125), new Vector2(110, 101), WarmTrainingUi.OrangeWash);
-            WarmTrainingUi.Shape(welcome, "Oven shell", new Vector2(0, 125), new Vector2(73, 67), WarmTrainingUi.Spice);
-            WarmTrainingUi.Shape(welcome, "Oven window", new Vector2(0, 119), new Vector2(52, 32), WarmTrainingUi.Cream);
-            WarmTrainingUi.Shape(welcome, "Oven handle", new Vector2(0, 129), new Vector2(31, 6), WarmTrainingUi.Toast);
-            for (int i = -1; i <= 1; i++)
-                WarmTrainingUi.Shape(welcome, "Oven dial", new Vector2(i * 16, 148), new Vector2(9, 9), WarmTrainingUi.Cream);
-            WarmTrainingUi.Label(welcome, "Software name", new Vector2(0, 38), new Vector2(790, 85), 62, "VR Culinary Academy", true);
-            WarmTrainingUi.Label(welcome, "Welcome copy", new Vector2(0, -44), new Vector2(720, 80), 31,
-                "Let’s explore each kitchen, try a different cooking style, and learn how to stay safe.");
-            WarmTrainingUi.Button(welcome, "Start", new Vector2(0, -139), new Vector2(245, 68), router.StartExploring, true, 32);
+            welcome=WarmTrainingUi.Canvas(transform,view,"Welcome panel",new Vector2(856,460),31);
+            WarmTrainingUi.Frame(welcome,WarmTrainingUi.Paper);
+            WarmTrainingUi.Shape(welcome,"Apricot sky",new Vector2(0,128),new Vector2(806,155),WarmTrainingUi.OrangeWash);
+            KitchenArt.Put(welcome,Pic.Chef,0,127,159);
+            KitchenArt.Put(welcome,Pic.Rice,-211,126,109);
+            KitchenArt.Put(welcome,Pic.Cookie,211,126,100);
+            KitchenArt.Put(welcome,Pic.Salad,330,119,87);
+            KitchenArt.Put(welcome,Pic.Mitt,-330,119,92);
+            foreach(int side in new[]{-1,1})
+            {
+                KitchenArt.Put(welcome,Pic.Star,side*113,161,48);
+                KitchenArt.Put(welcome,Pic.Star,side*142,104,25);
+            }
+            WarmTrainingUi.Label(welcome,"Title",new Vector2(0,12),new Vector2(792,78),57,"VR Culinary Academy",true);
+            WarmTrainingUi.Label(welcome,"Invitation",new Vector2(0,-46),new Vector2(782,57),29,
+                "Pick a kitchen. Cook a dish. Earn your badges!");
+            WarmTrainingUi.Button(welcome,"Start",new Vector2(0,-117),new Vector2(332,79),()=>
+            {
+                player.CalibrateHeight();
+                router.StartExploring();
+                Debug.Log("[KitchenXR] Start selected. Movement enabled.");
+            },true,39);
+            WarmTrainingUi.Label(welcome,"Controls",new Vector2(0,-188),new Vector2(784,48),23,
+                "Grip to pick up     /     Trigger to choose     /     B or Y to pause");
         }
 
         private void BuildToolbar()
         {
-            toolbar = WarmTrainingUi.Canvas(transform, view, "Kitchen menu", new Vector2(272, 70), 24);
-            WarmTrainingUi.Frame(toolbar, WarmTrainingUi.Paper);
-            WarmTrainingUi.Button(toolbar, "Exit level", new Vector2(-61, 0), new Vector2(130, 49), router.RequestExit, false, 23);
-            WarmTrainingUi.Button(toolbar, "Pause", new Vector2(68, 0), new Vector2(113, 49), router.Pause, true, 23);
+            toolbar=WarmTrainingUi.Canvas(transform,view,"Kitchen menu",new Vector2(214,70),24);
+            WarmTrainingUi.Button(toolbar,"Pause",new Vector2(0,0),new Vector2(176,57),router.Pause,false,25);
+            KitchenArt.Put(toolbar,Pic.Pause,-61,0,36);
         }
 
         private void BuildDialog()
         {
-            dialog = WarmTrainingUi.Canvas(transform, view, "Kitchen dialog", new Vector2(730, 315), 30);
-            WarmTrainingUi.Frame(dialog, WarmTrainingUi.Paper);
-            WarmTrainingUi.Shape(dialog, "Dialog header", new Vector2(0, 95), new Vector2(668, 70), WarmTrainingUi.OrangeWash);
-            title = WarmTrainingUi.Label(dialog, "Title", new Vector2(0, 95), new Vector2(625, 62), 39, bold: true);
-            message = WarmTrainingUi.Label(dialog, "Message", new Vector2(0, 10), new Vector2(625, 84), 26);
-            continueButton = WarmTrainingUi.Button(dialog, "Continue", new Vector2(-218, -86), new Vector2(204, 58), router.Resume, true);
-            pauseButton = WarmTrainingUi.Button(dialog, "Pause here", new Vector2(0, -86), new Vector2(204, 58), router.Pause);
-            exitButton = WarmTrainingUi.Button(dialog, "Exit level", new Vector2(218, -86), new Vector2(204, 58), router.RequestExit);
-            cancelButton = WarmTrainingUi.Button(dialog, "Cancel", new Vector2(-115, -86), new Vector2(211, 58), router.CancelExit);
-            confirmButton = WarmTrainingUi.Button(dialog, "Exit to lobby", new Vector2(115, -86), new Vector2(211, 58), router.ReturnToPlaza, true);
+            dialog=WarmTrainingUi.Canvas(transform,view,"Kitchen dialog",new Vector2(730,410),30);
+            WarmTrainingUi.Frame(dialog,WarmTrainingUi.Paper);
+            WarmTrainingUi.Shape(dialog,"Banner",new Vector2(0,125),new Vector2(680,107),WarmTrainingUi.Sage);
+            dialogArt=KitchenArt.Put(dialog,Pic.Chef,-268,124,102);
+            title=WarmTrainingUi.Label(dialog,"Title",new Vector2(40,126),new Vector2(544,88),40,bold:true);
+            message=WarmTrainingUi.Label(dialog,"Message",new Vector2(0,26),new Vector2(653,78),27);
+            Button Option(string label,float x,float y,int w,System.Action onClick,bool main=false) =>
+                WarmTrainingUi.Button(dialog,label,new Vector2(x,y),new Vector2(w,68),onClick,main,25);
+            continueButton=Option("Keep cooking",-218,-130,205,router.Resume,true);
+            pauseButton=Option("Stay here",0,-130,205,router.Pause);
+            exitButton=Option("Leave",218,-130,205,router.RequestExit);
+            gasButton=Option("Gas safety practice",0,-46,313,RequestDrill);
+            retry=Option("Start over",0,-130,205,()=>{pendingRetry=true;Refresh(router.Screen);});
+            cancelButton=Option("Go back",-129,-122,239,Cancel,true);
+            confirmButton=Option("Leave",129,-122,239,Confirm);
         }
 
+        private void RequestDrill(){pendingDrill=true;Refresh(router.Screen);}
+        private void Cancel()
+        {
+            if(!pendingRetry && !pendingDrill){router.CancelExit();return;}
+            pendingRetry=pendingDrill=false;
+            Refresh(router.Screen);
+        }
+        private void Confirm()
+        {
+            if(pendingRetry){pendingRetry=false;router.Resume();router.RetryCurrent();return;}
+            if(pendingDrill){pendingDrill=false;router.StartWesternGasDrill();return;}
+            router.ReturnToPlaza();
+        }
         private void Refresh(PlazaScreen screen)
         {
-            bool doorway = screen == PlazaScreen.Doorway;
-            bool paused = screen == PlazaScreen.Paused;
-            bool confirm = screen == PlazaScreen.ConfirmExit;
-            welcome.gameObject.SetActive(screen == PlazaScreen.Welcome);
-            toolbar.gameObject.SetActive(screen == PlazaScreen.Exploring && router.ActiveLevelId != 0);
-            dialog.gameObject.SetActive(doorway || paused || confirm);
-            continueButton.gameObject.SetActive(doorway || paused);
+            bool doorway=screen==PlazaScreen.Doorway;
+            if(screen!=PlazaScreen.Paused) pendingRetry=pendingDrill=false;
+            bool confirm=screen==PlazaScreen.ConfirmExit || pendingDrill || pendingRetry;
+            bool paused=screen==PlazaScreen.Paused && !confirm;
+            bool offer=paused && router.ActiveLevelId==2 && !router.IsWesternGasDrill;
+            welcome.gameObject.SetActive(screen==PlazaScreen.Welcome);
+            toolbar.gameObject.SetActive(screen==PlazaScreen.Exploring && router.ActiveLevelId!=0);
+            dialog.gameObject.SetActive(doorway||paused||confirm);
+            gasButton.gameObject.SetActive(offer);
+            retry.gameObject.SetActive(paused);
+            continueButton.gameObject.SetActive(doorway||paused);
             pauseButton.gameObject.SetActive(doorway);
-            exitButton.gameObject.SetActive(doorway || paused);
+            exitButton.gameObject.SetActive(doorway||paused);
             cancelButton.gameObject.SetActive(confirm);
             confirmButton.gameObject.SetActive(confirm);
-            Move(continueButton, doorway ? -218 : -115);
-            Move(exitButton, doorway ? 218 : 115);
-            continueButton.GetComponentInChildren<Text>(true).text = doorway ? "Back to kitchen" : "Continue";
-            title.text = confirm ? "Leave this kitchen?" : doorway ? "You left the kitchen" : "Training paused";
-            message.text = confirm ? "Your progress and score for this round will be cleared." : doorway ?
-                "Return to keep cooking, pause here, or exit this round." : "Your progress is ready when you are.";
+            dialogArt.Icon=confirm?Pic.Warning:Pic.Chef;
+            title.text=pendingRetry?"Start over?":pendingDrill?"Try the gas drill?":confirm?"Leave this kitchen?":
+                doorway?"Come back, chef!":"Time for a break";
+            message.text=confirm?"You will lose this round's progress and score.":
+                doorway?"Go back to your dish or take a break.":"Your dish is waiting for you.";
+            continueButton.GetComponentInChildren<Text>(true).text=doorway?"Go back":"Continue";
+            confirmButton.GetComponentInChildren<Text>(true).text=pendingRetry?"Start over":pendingDrill?"Start drill":"Go to plaza";
             LateUpdate();
-        }
-
-        private static void Move(Button button, float x)
-        {
-            var rect = (RectTransform)button.transform;
-            rect.anchoredPosition = new Vector2(x, rect.anchoredPosition.y);
         }
     }
 }
