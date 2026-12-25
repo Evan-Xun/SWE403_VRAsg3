@@ -286,7 +286,7 @@ namespace Kitchen.Training
             switch (round.FirstAid)
             {
                 case WesternFirstAid.Pressure:
-                    return (CutPoint, "Put down the knife. Select Apply pressure to begin the simulation.", true);
+                    return (CutPoint, "The blade cut your hand. Put down the knife and select Apply pressure.", true);
                 case WesternFirstAid.Rinse:
                     return (WashTarget, "Select Rinse cut in the simulation.", true);
                 case WesternFirstAid.Dry:
@@ -333,12 +333,20 @@ namespace Kitchen.Training
             switch (round.Step)
             {
                 case WesternStep.Prep:
-                    if (!fridgeOpened) return (leftDoor.transform.position, "Open a refrigerator door using its handle.", false);
-                    return !round.ChickenStaged ? (rawZone.position, "Release the chicken at the RAW POULTRY tray.", false)
+                    var food = !round.ChickenStaged ? chicken : salad;
+                    if (OnOriginalFridgeShelf(food) && !IsFoodDoorOpen(food))
+                    {
+                        var door = food == chicken ? leftDoor : rightDoor;
+                        return (door.GetAttachTransform(null).position,
+                            food == chicken ? "Open the refrigerator door to get the raw chicken." : "Open the other refrigerator door to get the vegetables.", false);
+                    }
+                    if (!food.Grab.isSelected)
+                        return (food.Transform.position, food == chicken ? "Pick up the raw chicken from the refrigerator." : "Pick up the vegetables.", false);
+                    return food == chicken ? (rawZone.position, "Release the chicken at the RAW POULTRY tray.", false)
                         : (CutPoint, "Release the vegetables on the salad cutting board.", false);
                 case WesternStep.Cut:
                     return (CutPoint,
-                        $"Hold the chef knife over the vegetables and press the trigger to cut. {round.VegetableStrokes}/{WesternRound.VegetableStrokesRequired}",
+                        $"Lift and lower the knife through the vegetables. Keep the other hand clear.\n{round.VegetableStrokes}/{WesternRound.VegetableStrokesRequired} cuts",
                         false);
                 case WesternStep.Bowl:
                     return (BowlPoint, "Lift the cut vegetables and release them in the salad bowl.", false);

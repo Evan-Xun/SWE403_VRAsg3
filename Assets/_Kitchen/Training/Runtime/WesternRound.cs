@@ -17,7 +17,7 @@ namespace Kitchen.Training
         private readonly HashSet<WesternItem> fallen = new();
 
         public const int SafeTemperature = 74;
-        public const int VegetableStrokesRequired = 3;
+        public const int VegetableStrokesRequired = 10;
         public bool ChickenStaged { get; private set; }
         public bool SaladStaged { get; private set; }
         public bool SaladInBowl { get; private set; }
@@ -55,7 +55,7 @@ namespace Kitchen.Training
         public float SecondSide { get; private set; }
         public int SimulatedTemperature => 60 + (int)Math.Min(23f, Math.Max(0f, (SecondSide - 1.5f) * 6f));
 
-        private bool seasoned, delivered, cutDrillTriggered;
+        private bool seasoned, delivered;
         private int tosses;
 
         public WesternStep Step
@@ -64,10 +64,9 @@ namespace Kitchen.Training
             {
                 if (Completed) return WesternStep.Complete;
                 if (QuizPending) return WesternStep.Quiz;
-                if (!SaladStaged) return WesternStep.Prep;
+                if (!ChickenStaged || !SaladStaged) return WesternStep.Prep;
                 if (!SaladCut) return WesternStep.Cut;
                 if (!SaladInBowl) return WesternStep.Bowl;
-                if (!ChickenStaged) return WesternStep.Prep;
                 if (!seasoned) return WesternStep.Season;
                 if (!InPan && !ChickenPlated) return WesternStep.Pan;
                 if (FirstSide < 2.5f) return WesternStep.Sear;
@@ -111,14 +110,18 @@ namespace Kitchen.Training
                 return;
 
             VegetableStrokes++;
-            if (!cutDrillTriggered && VegetableStrokes == 2)
-            {
-                cutDrillTriggered = true;
-                HandsClean = false;
-                contaminated.Add(WesternItem.Salad);
-                FirstAid = WesternFirstAid.Pressure;
-                Say("Simulated minor cut. Put the knife down and stop food preparation.");
-            }
+        }
+
+        public bool CutHand()
+        {
+            if (!NormalPlay || Step != WesternStep.Cut || IsUnsafe(WesternItem.Salad))
+                return false;
+
+            HandsClean = false;
+            contaminated.Add(WesternItem.Salad);
+            FirstAid = WesternFirstAid.Pressure;
+            Say("The blade contacted your hand. Put the knife down and stop food preparation.");
+            return true;
         }
 
         public bool PutSaladInBowl()

@@ -69,6 +69,7 @@ namespace Kitchen.Training
             burnerSpot.SetParent(transform, false);
             var fryingPan = Find("Pan Placement");
             burnerSpot.position = fryingPan.position + room.right * .525f + room.up * .045f;
+            pot.selectExited.AddListener(OnPotReleased);
 
             surface = new Material(Shader.Find("Universal Render Pipeline/Lit"));
             tint = new MaterialPropertyBlock();
@@ -83,9 +84,41 @@ namespace Kitchen.Training
             initialized = true;
         }
 
+        private void OnDisable()
+        {
+            if (pot) pot.selectExited.RemoveListener(OnPotReleased);
+        }
+
         private void OnDestroy()
         {
             if (surface) Destroy(surface);
+        }
+
+        private void OnPotReleased(UnityEngine.XR.Interaction.Toolkit.SelectExitEventArgs args)
+        {
+            var body = pot.GetComponent<Rigidbody>();
+            bool onBurner = step >= Step.SetPot && step <= Step.HeatOff &&
+                Near(pot.transform.position, burnerSpot.position, .16f);
+            bool onPrep = step >= Step.SetForSauce && step <= Step.Mix &&
+                Near(pot.transform.position, MixPoint, .22f);
+            if (args.isCanceled || !Upright(pot.transform) || (!onBurner && !onPrep))
+            {
+                body.isKinematic = false;
+                return;
+            }
+
+            // Hold a correctly placed saucepan steady while pouring and stirring ingredients.
+            Vector3 destination = onBurner ? burnerSpot.position : MixPoint;
+            Quaternion rotation = Quaternion.LookRotation(Vector3.ProjectOnPlane(pot.transform.forward, room.up), room.up);
+            if (!body.isKinematic)
+            {
+                body.linearVelocity = Vector3.zero;
+                body.angularVelocity = Vector3.zero;
+            }
+            body.isKinematic = true;
+            body.position = destination;
+            body.rotation = rotation;
+            pot.transform.SetPositionAndRotation(destination, rotation);
         }
 
         private Transform Find(string objectName)
@@ -203,7 +236,14 @@ namespace Kitchen.Training
             foreach (var entry in toolHomes)
             {
                 var tool = entry.Key;
-                if (!tool.isActiveAndEnabled || tool.isSelected || room.InverseTransformPoint(tool.transform.position).y > .16f)
+                if (!tool.isActiveAndEnabled || tool.isSelected)
+                    continue;
+
+                Vector3 local = room.InverseTransformPoint(tool.transform.position);
+                bool recipeProp = tool == dryBowl || tool == spoon || tool == sauceCup;
+                bool inaccessible = recipeProp && (local.y < .72f || Mathf.Abs(local.x) > 4.4f ||
+                    local.z < -4.7f || local.z > 3.6f);
+                if (local.y > .16f && !inaccessible)
                     continue;
 
                 Pose pose = entry.Value;
@@ -218,6 +258,8 @@ namespace Kitchen.Training
                     body.linearVelocity = Vector3.zero;
                     body.angularVelocity = Vector3.zero;
                 }
+                // Restored recipe props stay at their stations until picked up again.
+                if (recipeProp) body.isKinematic = true;
             }
         }
 
@@ -314,6 +356,14 @@ namespace Kitchen.Training
             grab.colliders.Add(item.GetComponent<BoxCollider>());
             grab.retainTransformParent = true;
             grab.throwOnDetach = false;
+            // Unused ingredients and utensils should stay on the counter when a pan passes nearby.
+            // XR Grab switches the body to its configured movement mode while selected.
+            var body = item.GetComponent<Rigidbody>();
+            body.isKinematic = true;
+            grab.selectExited.AddListener(_ =>
+            {
+                if (item.activeInHierarchy && !grab.isSelected) body.isKinematic = false;
+            });
             item.SetActive(true);
             return grab;
         }
@@ -415,9 +465,9 @@ namespace Kitchen.Training
                     return (burnerSpot.position, "WAIT FOR BOILING", HeatOn ?
                         "Look for bubbles. Cooking time is simulated." : "Set the pot on burner 4 and keep the heat on.");
                 case Step.AddPasta:
-                    return (burnerSpot.position, "ADD DRY PASTA", "Hold the pasta bowl over the pot and tilt it.");
+                    return (dryBowl.isSelected ? PotCentre : dryBowl.transform.position, "ADD DRY PASTA", "Hold the pasta bowl over the pot and tilt it.");
                 case Step.Stir:
-                    return (burnerSpot.position, "STIR THE PASTA", "Move the spoon through the pot\nto separate the strands.");
+                    return (spoon.isSelected ? PotCentre : spoon.transform.position, "STIR THE PASTA", "Move the spoon through the pot\nto separate the strands.");
                 case Step.Cook:
                     return (burnerSpot.position, "COOK THE PASTA", "Keep the pot on the hot burner.");
                 case Step.HeatOff:
@@ -428,9 +478,9 @@ namespace Kitchen.Training
                 case Step.SetForSauce:
                     return (MixPoint, "MOVE TO THE PREP COUNTER", "Set the drained pot upright beside the sink.");
                 case Step.Sauce:
-                    return (MixPoint, "ADD TOMATO SAUCE", "Tilt the sauce cup over the drained pasta.");
+                    return (sauceCup.isSelected ? PotCentre : sauceCup.transform.position, "ADD TOMATO SAUCE", "Tilt the sauce cup over the drained pasta.");
                 case Step.Mix:
-                    return (MixPoint, "COAT THE PASTA", "Move the spoon through the pasta\nto mix in the tomato sauce.");
+                    return (spoon.isSelected ? PotCentre : spoon.transform.position, "COAT THE PASTA", "Move the spoon through the pasta\nto mix in the tomato sauce.");
                 case Step.Plate:
                     return (plate.transform.position, "PLATE THE PASTA", "Tilt the pot over the serving plate.");
                 case Step.Serve:

@@ -131,11 +131,14 @@ namespace Kitchen.Training
             private readonly Vector3 position;
             private readonly Quaternion rotation;
             private readonly Vector3 scale;
+            private readonly bool kinematic, gravity;
 
             public GrabPose(XRGrabInteractable grab)
             {
                 this.grab = grab;
                 body = grab.GetComponent<Rigidbody>();
+                kinematic = body.isKinematic;
+                gravity = body.useGravity;
                 var item = grab.transform;
                 parent = item.parent;
                 position = item.localPosition;
@@ -158,6 +161,8 @@ namespace Kitchen.Training
                 item.localScale = scale;
                 body.position = item.position;
                 body.rotation = item.rotation;
+                body.isKinematic = kinematic;
+                body.useGravity = gravity;
                 if (!body.isKinematic)
                 {
                     body.linearVelocity = Vector3.zero;

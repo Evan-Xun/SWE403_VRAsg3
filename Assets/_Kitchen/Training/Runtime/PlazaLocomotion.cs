@@ -1,6 +1,5 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
-using UnityEngine.InputSystem.XR;
 
 namespace Kitchen.Training
 {
@@ -18,7 +17,15 @@ namespace Kitchen.Training
         private float fallSpeed;
         private bool turnHeld;
 
-        private void Awake() => body = GetComponent<CharacterController>();
+        private PlazaDesktopInput desktop;
+
+        private void Awake()
+        {
+            body = GetComponent<CharacterController>();
+#if UNITY_EDITOR || UNITY_STANDALONE
+            desktop = gameObject.AddComponent<PlazaDesktopInput>();
+#endif
+        }
 
         private void OnEnable()
         {
@@ -42,17 +49,14 @@ namespace Kitchen.Training
 
             Vector2 walk = move.action.ReadValue<Vector2>();
             float turn = rotate.action.ReadValue<Vector2>().x;
-#if UNITY_EDITOR
-            var headset = InputSystem.GetDevice<XRHMD>();
             var keyboard = Keyboard.current;
-            if ((headset == null || !headset.isTracked.isPressed) && keyboard != null)
+            if (desktop && desktop.Active && keyboard != null)
             {
                 walk = new Vector2(
                     (keyboard.dKey.isPressed ? 1f : 0f) - (keyboard.aKey.isPressed ? 1f : 0f),
                     (keyboard.wKey.isPressed ? 1f : 0f) - (keyboard.sKey.isPressed ? 1f : 0f));
                 turn = (keyboard.eKey.isPressed ? 1f : 0f) - (keyboard.qKey.isPressed ? 1f : 0f);
             }
-#endif
             if (Mathf.Abs(turn) < .29f) turnHeld = false;
             if (!turnHeld && Mathf.Abs(turn) > .69f)
             {
