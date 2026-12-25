@@ -41,13 +41,15 @@ namespace Kitchen.Training
     internal sealed class PlazaDesktopXr : MonoBehaviour
     {
         private const int TrackedPose = (int)(InputTrackingState.Position | InputTrackingState.Rotation);
-        private const float MinReach = .22f, MaxReach = 1.35f, DefaultReach = .57f;
+        internal const float MaxReach = 1.35f;
+        private const float MinReach = .22f, DefaultReach = .57f;
         private readonly PlazaDesktopController[] controllers = new PlazaDesktopController[2];
         private readonly Vector3[] gripPositions = new Vector3[2];
         private readonly Quaternion[] gripRotations = new Quaternion[2];
         private readonly Vector3[] wristAngles = new Vector3[2];
         private readonly float[] reach = { DefaultReach, DefaultReach };
         private readonly XRDirectInteractor[] directInteractors = new XRDirectInteractor[2];
+        private readonly PlazaControllerInput[] handInputs = new PlazaControllerInput[2];
         private readonly XRBaseInputInteractor.InputTriggerType[] originalGripTriggers = new XRBaseInputInteractor.InputTriggerType[2];
         private readonly List<XRDisplaySubsystem> displays = new();
         private readonly RaycastHit[] nearby = new RaycastHit[24];
@@ -75,6 +77,8 @@ namespace Kitchen.Training
             trackingSpace = rig.CameraFloorOffsetObject.transform;
             directInteractors[0] = trackingSpace.Find("Left Controller")?.GetComponentInChildren<XRDirectInteractor>(true);
             directInteractors[1] = trackingSpace.Find("Right Controller")?.GetComponentInChildren<XRDirectInteractor>(true);
+            for (int hand = 0; hand < 2; hand++)
+                handInputs[hand] = directInteractors[hand]?.GetComponentInParent<PlazaControllerInput>();
             uiModule = FindFirstObjectByType<XRUIInputModule>();
             if (!HasRealTracking()) StartSimulation();
         }
@@ -222,6 +226,7 @@ namespace Kitchen.Training
         private void PublishHand(int hand, bool grip, bool trigger, Vector2 stick, Vector3 aim)
         {
             bool aims = hand == (triggerHeld ? triggerHand : activeHand);
+            handInputs[hand]?.SetDesktopPointer(true, aims);
             Vector3 direction = aims ? aim : (gripRotations[hand] * Vector3.forward + Vector3.down * .65f).normalized;
             var state = new PlazaDesktopControllerState
             {
@@ -254,7 +259,10 @@ namespace Kitchen.Training
             if (uiModule) uiModule.enableMouseInput = oldMouseInput;
             foreach (var controller in controllers) if (controller != null && controller.added) InputSystem.RemoveDevice(controller);
             for (int hand = 0; hand < 2; hand++)
+            {
+                handInputs[hand]?.SetDesktopPointer(false, false);
                 if (directInteractors[hand]) directInteractors[hand].selectActionTrigger = originalGripTriggers[hand];
+            }
             if (headset.added) InputSystem.RemoveDevice(headset);
             headset = null;
             triggerHeld = false;
