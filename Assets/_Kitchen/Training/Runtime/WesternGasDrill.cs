@@ -57,7 +57,7 @@ namespace Kitchen.Training
 
         private void Update()
         {
-            if (!initialized)
+            if (!initialized || (router && router.IsGameplayBlocked))
                 return;
 
             if (outcome != Outcome.Active)

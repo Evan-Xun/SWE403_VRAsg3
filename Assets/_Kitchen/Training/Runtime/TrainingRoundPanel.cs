@@ -8,6 +8,8 @@ namespace Kitchen.Training
     public sealed class TrainingRoundPanel : MonoBehaviour
     {
         private Camera head;
+        private PlazaLevelRouter router;
+        private bool requestedVisible = true;
         private RectTransform canvas;
         private Text heading, body, status, hint;
         private Image headerBacking;
@@ -22,6 +24,7 @@ namespace Kitchen.Training
         public void Initialize(Camera camera, Action help, Action reset, Action retry, Action exit = null)
         {
             head = camera;
+            router = FindFirstObjectByType<PlazaLevelRouter>();
             canvas = WarmTrainingUi.Canvas(transform, camera, "Training steps", new Vector2(660, 382), 20);
             WarmTrainingUi.Frame(canvas, WarmTrainingUi.Paper);
             headerBacking = WarmTrainingUi.Shape(canvas, "Recipe heading strip", new Vector2(0, 145),
@@ -55,12 +58,19 @@ namespace Kitchen.Training
         private void LateUpdate()
         {
             if (!head || !canvas) return;
+            ApplyVisibility();
             WarmTrainingUi.Place(canvas, head.transform, new Vector3(-.365f, .24f, 1.18f), .00106f);
         }
 
         public void SetVisible(bool visible)
         {
-            if (canvas) canvas.gameObject.SetActive(visible);
+            requestedVisible = visible;
+            ApplyVisibility();
+        }
+
+        private void ApplyVisibility()
+        {
+            if (canvas) canvas.gameObject.SetActive(requestedVisible && (!router || !router.IsGameplayBlocked));
         }
 
         public void Show(string title, string progress, string instruction, string feedback, bool safety = false)

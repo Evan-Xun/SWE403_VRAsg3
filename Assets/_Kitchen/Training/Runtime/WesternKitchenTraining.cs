@@ -157,6 +157,7 @@ namespace Kitchen.Training
 
         private void Update()
         {
+            if (level && level.Router && level.Router.IsGameplayBlocked) return;
             if (!started || round.Completed || round.DecisionPending)
             {
                 if (started) RefreshGuide();
@@ -652,7 +653,7 @@ namespace Kitchen.Training
 
         private void FoodReleased(Food food)
         {
-            if (!started || !isActiveAndEnabled || round.DecisionPending) return;
+            if (!started || !isActiveAndEnabled || round.DecisionPending || (level.Router && level.Router.IsGameplayBlocked)) return;
             Vector3 point = food.Transform.position;
             if (Near(point, Waste, .28f) && round.Discard(food.Item))
             {
@@ -771,7 +772,7 @@ namespace Kitchen.Training
             var food = new Food { Item = item, Grab = grab, Body = root.GetComponent<Rigidbody>(),
                 Where = Location.Hidden, Shelf = source, Visuals = root.GetComponentsInChildren<MeshRenderer>() };
             grab.selectEntered.AddListener(_ => food.Where = Location.Free);
-            grab.selectExited.AddListener(_ => FoodReleased(food));
+            grab.selectExited.AddListener(args => { if (!args.isCanceled) FoodReleased(food); });
             root.SetActive(false);
             return food;
         }

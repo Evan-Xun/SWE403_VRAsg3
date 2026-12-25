@@ -11,6 +11,7 @@ namespace Kitchen.Training
         [SerializeField] private BoxCollider entrance;
         [SerializeField] private BoxCollider interior;
         [SerializeField] private Transform approach;
+        [SerializeField] private bool activateFromInterior;
 
         public int LevelId => levelId;
         public string ScenePath => scenePath;
@@ -19,6 +20,22 @@ namespace Kitchen.Training
 
         public bool IsAtEntrance(Vector3 head) => Contains(entrance, head);
         public bool IsInside(Vector3 head) => Contains(interior, head);
+        public bool CanEnterAt(Vector3 head) => IsAtEntrance(head) || (activateFromInterior && IsInside(head));
+
+        internal bool HasReachedExit(Vector3 head)
+        {
+            Vector3 local = entrance.transform.InverseTransformPoint(head) - entrance.center;
+            Vector3 half = entrance.size * .5f;
+            // The door may sit slightly inside the room volume. Stop just before its outer edge.
+            return Mathf.Abs(local.x) <= half.x && Mathf.Abs(local.y) <= half.y &&
+                local.z <= -half.z + .32f && local.z >= -half.z - .25f;
+        }
+
+        internal Vector3 ResumePoint(float floorHeight)
+        {
+            Vector3 center = interior.transform.TransformPoint(interior.center);
+            return new Vector3(center.x, floorHeight, center.z);
+        }
 
         private static bool Contains(BoxCollider zone, Vector3 point)
         {

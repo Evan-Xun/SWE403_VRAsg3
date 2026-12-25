@@ -31,6 +31,8 @@ namespace Kitchen.Training
         private int activeHand = 1;
         private float pitch;
         private bool initialized;
+        private bool simulatorActive;
+        private PlazaLocomotion locomotion;
 
         public bool Active { get; private set; }
 
@@ -38,6 +40,7 @@ namespace Kitchen.Training
         {
             view = GetComponentInChildren<Camera>();
             body = GetComponent<CharacterController>();
+            locomotion = GetComponent<PlazaLocomotion>();
             if (!view || !view.TryGetComponent(out headTracking)) return;
 
             foreach (string name in new[] { "Left Controller", "Right Controller" })
@@ -54,13 +57,13 @@ namespace Kitchen.Training
         private void Update()
         {
             if (!initialized) return;
-            bool desktop = !HasHeadset();
+            bool desktop = !simulatorActive && !HasHeadset();
             if (desktop != Active)
             {
                 if (desktop) EnableDesktop();
                 else DisableDesktop();
             }
-            if (!Active) return;
+            if (!Active || (locomotion && !locomotion.ControlsEnabled)) return;
 
             var keyboard = Keyboard.current;
             var mouse = Mouse.current;
@@ -120,6 +123,12 @@ namespace Kitchen.Training
             if (!mouse.leftButton.wasPressedThisFrame || !target || overUi || freeHand) return;
 
             current.Select(target, view, ray, point);
+        }
+
+        internal void SetSimulatorActive(bool active)
+        {
+            simulatorActive = active;
+            if (active && Active) DisableDesktop();
         }
 
         private bool HasHeadset()
@@ -205,7 +214,7 @@ namespace Kitchen.Training
             GUI.Box(new Rect(10, 10, Mathf.Min(685, Screen.width - 20), 84),
                 $"Desktop | {side} hand{held}\nWASD move   Q/E turn   Right mouse look   Left click grab / drop / press\n" +
                 "Scroll reach   R/F T/G Z/X rotate   Space use tool   Tab switch hand   Esc release\n" +
-                "Alt + mouse / scroll: position an empty hand freely   H pin / unpin empty hand");
+                "Alt + mouse / scroll: position an empty hand freely   H pin / unpin empty hand   F8 XR simulator");
         }
 
         private sealed class Hand : IXRSelectFilter

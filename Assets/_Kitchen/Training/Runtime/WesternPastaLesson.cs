@@ -131,7 +131,7 @@ namespace Kitchen.Training
 
         private void Update()
         {
-            if (!initialized)
+            if (!initialized || (level.Router && level.Router.IsGameplayBlocked))
                 return;
 
             RestoreDroppedTools();

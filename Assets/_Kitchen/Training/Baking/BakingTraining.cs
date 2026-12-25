@@ -148,6 +148,8 @@ namespace Kitchen.Training
             panel = panelObject.AddComponent<TrainingRoundPanel>();
             panel.Initialize(head, () => Notice(Instruction()), ReturnProps, () => router.RetryCurrent(),
                 router.ReturnToPlaza);
+            router.ScreenChanged += OnScreenChanged;
+            unsubscribe.Add(() => router.ScreenChanged -= OnScreenChanged);
             var guideObject = new GameObject("Current action pointer");
             guideObject.transform.SetParent(transform, false);
             guide = guideObject.AddComponent<LineRenderer>();
@@ -269,7 +271,17 @@ namespace Kitchen.Training
             UpdateGuide();
         }
 
-        private bool CanTrain => active && router && router.ActiveLevelId == 3;
+        private bool CanTrain => active && router && router.ActiveLevelId == 3 && !router.IsGameplayBlocked;
+
+        private void OnScreenChanged(PlazaScreen screen)
+        {
+            bool visible = screen == PlazaScreen.Exploring;
+            if (panel) panel.SetVisible(visible);
+            if (visible) return;
+            trayWasHeld = false;
+            bowlWasHeld = false;
+            if (guide) guide.enabled = false;
+        }
 
         private static XRDirectInteractor FindDirectHand(Transform space, string name)
         {
