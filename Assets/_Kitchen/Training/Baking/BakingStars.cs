@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Linq;
 using UnityEngine;
 using UnityEngine.XR.Interaction.Toolkit.Transformers;
 
@@ -7,10 +6,10 @@ namespace Kitchen.Training
 {
     public sealed partial class BakingTraining
     {
-        private Mesh cutterMesh, pastryMesh;
+        private Mesh pastryMesh;
         private MeshFilter pastry;
-        private Material yellow;
-        private BoxCollider boardSurface;
+        [SerializeField] private Material yellow;
+        [SerializeField] private BoxCollider boardSurface;
         private readonly List<Vector2[]> holes=new();
         private readonly List<Vector2> stamps=new();
         private Transform nextStamp;
@@ -22,70 +21,8 @@ namespace Kitchen.Training
 
         private void ShapeCookies()
         {
-            var board=rolledDough.transform.parent.Find("Maple rolling board");
-            boardSurface=board.GetComponent<BoxCollider>();
-            if (!boardSurface)
-            {
-                var bounds=board.GetComponent<MeshFilter>().sharedMesh.bounds;
-                boardSurface=board.gameObject.AddComponent<BoxCollider>();
-                boardSurface.center=bounds.center;
-                boardSurface.size=bounds.size;
-            }
-
-            var steel=cutter.transform.Find("Star Cookie Cutter");
-            cutterMesh=StarPastry.Cutter();
-            steel.GetComponent<MeshFilter>().sharedMesh=cutterMesh;
-            steel.SetLocalPositionAndRotation(Vector3.zero,Quaternion.identity);
-            float inverse=1f/cutter.transform.lossyScale.x;
-            steel.localScale=Vector3.one*inverse;
-            var hit=cutter.GetComponent<BoxCollider>();
-            hit.center=Vector3.up*(StarPastry.RimHeight*.5f*inverse);
-            hit.size=new Vector3(.144f,StarPastry.RimHeight,.142f)*inverse;
-            cutter.throwOnDetach=false;
-            cutter.GetComponent<Rigidbody>().collisionDetectionMode=CollisionDetectionMode.ContinuousSpeculative;
-            var grip=new GameObject("Star handle grip").transform;
-            grip.SetParent(cutter.transform,false);
-            grip.localPosition=new Vector3(0,.053f,-.182f)*inverse;
-            cutter.useDynamicAttach=false;
-            cutter.matchAttachPosition=false;
-            cutter.attachEaseInTime=.11f;
-            var handle=Visual(cutter.transform,"Walnut grip",PrimitiveType.Capsule,
-                new Vector3(0,.053f,-.161f)*inverse,new Vector3(.035f,.075f,.035f)*inverse,new Color(.36f,.143f,.052f));
-            handle.transform.localRotation=Quaternion.Euler(90,0,0);
-            Visual(cutter.transform,"Brass neck",PrimitiveType.Cube,
-                new Vector3(0,.044f,-.067f)*inverse,new Vector3(.021f,.018f,.078f)*inverse,new Color(.87f,.55f,.17f));
-            // Re-register both shapes with XRI, including on already active prefabs.
-            cutter.enabled=false;
-            if (!cutter.colliders.Contains(hit)) cutter.colliders.Add(hit);
-            var handleHit=cutter.gameObject.AddComponent<BoxCollider>();
-            handleHit.center=handle.transform.localPosition;
-            handleHit.size=new Vector3(.046f,.045f,.154f)*inverse;
-            if (!cutter.colliders.Contains(handleHit)) cutter.colliders.Add(handleHit);
-            cutter.enabled=true;
-            cutter.attachTransform=grip;
-
-            star=StarPastry.Biscuit();
-            yellow=new Material(rawCookie) {name="Butter yellow dough"};
-            yellow.SetColor("_BaseColor",new Color(1f,.72f,.12f));
-            yellow.SetColor("_Color",new Color(1f,.72f,.12f));
-            foreach (var cookie in cookies.Append(cutPreview))
-            {
-                var root=cookie.transform;
-                var sample=root.Find("Cookie");
-                sample.GetComponent<MeshFilter>().sharedMesh=star;
-                sample.GetComponent<Renderer>().sharedMaterial=yellow;
-                sample.SetLocalPositionAndRotation(Vector3.zero,Quaternion.identity);
-                sample.localScale=Vector3.one/root.lossyScale.x;
-                if(cookie==cutPreview) root.SetLocalPositionAndRotation(Vector3.up*(.001f*inverse),Quaternion.identity);
-                else
-                {
-                    var slot=slots[System.Array.IndexOf(cookies,cookie)];
-                    root.SetPositionAndRotation(slot.position,slot.rotation);
-                }
-                foreach(Transform child in root)
-                    if(child.name=="Press mark") child.gameObject.SetActive(false);
-            }
-
+            // The board, empty cutter, grip and inactive stars are authored in the room.
+            // Only the pastry surface changes topology as holes are stamped.
             pastry=new GameObject("Rolled pastry with cutouts").AddComponent<MeshFilter>();
             pastry.transform.SetParent(rolledDough.transform.parent,false);
             pastry.transform.SetPositionAndRotation(rolledDough.transform.position,rolledDough.transform.rotation);
@@ -137,7 +74,6 @@ namespace Kitchen.Training
             falling=-1;
             cutLoaded=false;
             cutPreview.SetActive(false);
-            rolledDough.GetComponent<Renderer>().enabled=false;
             pastry.gameObject.SetActive(false);
             StarPastry.Sheet(pastryMesh,holes);
             nextStamp.localPosition=Vector3.up*StarPastry.Thickness;
@@ -173,7 +109,10 @@ namespace Kitchen.Training
             if (away.sqrMagnitude<.015f) away=Vector3.ProjectOnPlane(head.transform.forward,Vector3.up);
             if (away.sqrMagnitude<.001f) away=Vector3.forward;
             pose.rotation=Quaternion.LookRotation(away,Vector3.up);
-            pose.position=palm-pose.rotation*Vector3.Scale(cutter.attachTransform.localPosition,cutter.transform.lossyScale);
+            var hand=cutter.firstInteractorSelecting.transform.Find("Hand Visual");
+            float clearance=KitchenGripPose.PalmClearance(hand,Vector3.up)+.0175f;
+            pose.position=palm-Vector3.up*clearance-
+                pose.rotation*Vector3.Scale(cutter.attachTransform.localPosition,cutter.transform.lossyScale);
         }
 
         internal void StopCutter(ref Pose pose)

@@ -23,8 +23,8 @@ namespace Kitchen.Training
             meatKnife = knife;
             knife = Instantiate(meatKnife, transform);
             knife.name = "Green vegetable knife";
-            knife.transform.SetPositionAndRotation(saladBoard.position + room.right * .34f + room.up * .013f,
-                room.rotation * Quaternion.Euler(0f, 90f, 0f));
+            knife.transform.SetPositionAndRotation(room.TransformPoint(-4.396f,1.166f,1.017f),
+                room.rotation * WesternTabletop.KnifeRotation);
             foreach (var mesh in meatKnife.GetComponentsInChildren<MeshRenderer>())
             {
                 if (mesh.name == "GYU_Blade") meatBlade = mesh;
@@ -55,6 +55,7 @@ namespace Kitchen.Training
                 float radius = Mathf.Min(.054f, handVolume.radius * handVolume.transform.lossyScale.x);
                 if (Near(contact, palm, radius) && round.CutHand(id))
                 {
+                    injuredBoard=id==WesternItem.MeatKnife ? rawZone : saladBoard;
                     ShowCutBlood(hand, contact);
                     Debug.Log("[KitchenXR] Hand injury: " + id);
                     break;

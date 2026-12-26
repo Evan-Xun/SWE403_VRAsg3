@@ -5,12 +5,11 @@ namespace Kitchen.Training
 {
     public sealed partial class BakingTraining
     {
-        private Transform lidPivot, binHandle, lever, waterAim;
-        private XRSimpleInteractable lidSwitch, tapSwitch;
-        private bool wantOpen, tapOn, tipping, emptied, returningTray;
-        private float lidTravel, tapTravel, pourTime, returnTime;
+        [SerializeField] private Transform lidPivot, binHandle, lever, waterAim;
+        [SerializeField] private XRSimpleInteractable lidSwitch, tapSwitch;
+        private bool wantOpen, tapOn, tipping;
+        private float lidTravel, tapTravel, pourTime;
         private Pose[] pourStarts;
-        private Pose trayRelease;
         private bool LidOpen => wantOpen && lidTravel >= .85f;
         private AudioClip sizzle;
         private int injuredHand = -1;
@@ -136,122 +135,14 @@ namespace Kitchen.Training
                 palm.rotation*Quaternion.LookRotation(forward,up));
         }
 
-        private XRSimpleInteractable ToggleTarget(Transform parent,string label,Vector3 centre,Vector3 size,System.Action change)
-        {
-            var control=new GameObject(label);
-            control.SetActive(false);
-            control.transform.SetParent(parent,false);
-            var hit=control.AddComponent<BoxCollider>();
-            hit.center=centre;
-            hit.size=size;
-            var input=control.AddComponent<XRSimpleInteractable>();
-            input.interactionLayers=mixerStart.interactionLayers;
-            input.selectEntered.AddListener(_=>{ if (CanTrain) change(); });
-            control.SetActive(true);
-            return input;
-        }
-
-        private Mesh binShell;
         private Vector3[] spillEdges;
-
-        private void OpenBinMesh(Transform bin,Transform model)
-        {
-            // Imported barrel and insert both have sealed caps. Replace just
-            // these two surfaces with a continuous rolled rim and inner lining.
-            model.Find("pedal-waste-bin/pedal-waste-bin_1").GetComponent<Renderer>().enabled=false;
-            model.Find("pedal-waste-bin/pedal-waste-bin_2").GetComponent<Renderer>().enabled=false;
-            var bottom=bin.Find("Waste bin").GetComponent<BoxCollider>();
-            bottom.center=Vector3.down*.21f;
-            bottom.size=new Vector3(.39f,.095f,.36f);
-            var shape=new GameObject("Hollow waste bin");
-            shape.transform.SetParent(bin,false);
-            shape.transform.localPosition=Vector3.forward*.02f;
-            const int n=40;
-            var profile=new Vector2[]{
-                new(.172f,.055f),new(.201f,.472f),new(.201f,.488f),
-                new(.195f,.502f),new(.176f,.502f),new(.170f,.491f),
-                new(.165f,.47f),new(.139f,.10f),new(0,.10f)};
-            var verts=new Vector3[profile.Length*n];
-            var faces=new[]{new System.Collections.Generic.List<int>(),new System.Collections.Generic.List<int>(),
-                new System.Collections.Generic.List<int>()};
-            for(int j=0;j<profile.Length;j++)
-            {
-                for(int i=0;i<n;i++)
-                {
-                    var p=profile[j];
-                    float angle=i*2*Mathf.PI/n;
-                    int a=j*n+i,b=j*n+(i+1)%n;
-                    verts[a]=new Vector3(p.x*Mathf.Cos(angle),p.y,p.x*.923f*Mathf.Sin(angle));
-                    if (j==0) continue;
-                    var group=faces[j<=2 ? 0 : j<=5 ? 1 : 2];
-                    if (j<profile.Length-1) group.AddRange(new[]{a-n,a,b});
-                    group.AddRange(new[]{b,b-n,a-n});
-                }
-            }
-            binShell=new Mesh {name="Waste bin and liner",vertices=verts,subMeshCount=3};
-            for(int i=0;i<3;i++) binShell.SetTriangles(faces[i],i);
-            binShell.RecalculateNormals();
-            shape.AddComponent<MeshFilter>().sharedMesh=binShell;
-            var renderer=shape.AddComponent<MeshRenderer>();
-            renderer.sharedMaterials=new[]{rawCookie,rawCookie,rawCookie};
-            var colors=new[]{new Color(.87f,.60f,.36f),new Color(.95f,.86f,.69f),new Color(.105f,.115f,.13f)};
-            var tint=new MaterialPropertyBlock();
-            for(int i=0;i<3;i++)
-            {
-                tint.SetColor("_Color",colors[i]);
-                tint.SetColor("_BaseColor",colors[i]);
-                renderer.SetPropertyBlock(tint,i);
-            }
-            for(int i=0;i<12;i++)
-            {
-                var wall=new GameObject("Bin wall").transform;
-                wall.SetParent(shape.transform,false);
-                wall.localRotation=Quaternion.Euler(0,i*30,0);
-                wall.localPosition=wall.localRotation*Vector3.forward*.182f+Vector3.up*.286f;
-                wall.gameObject.AddComponent<BoxCollider>().size=new Vector3(.104f,.424f,.020f);
-            }
-        }
 
         private void SetupRecovery()
         {
-            var bin=discardTarget.parent;
-            var model=bin.Find("Pedal Waste Bin");
-            model.GetComponent<Animator>().enabled=false;
-            OpenBinMesh(bin,model);
-            spillEdges=new Vector3[cookies.Length];
-            var lid=model.Find("pedal-waste-bin/lid");
-            // Move the imported lid around an unscaled pivot at its back edge.
-            lidPivot=new GameObject("Bin hinge").transform;
-            lidPivot.SetParent(bin,false);
-            lidPivot.position=lid.position;
-            lid.SetParent(lidPivot,true);
-            var metal=new Color(.82f,.64f,.32f);
-            binHandle=Visual(lidPivot,"Bin handle",PrimitiveType.Cube,new Vector3(0,.095f,-.30f),
-                new Vector3(.18f,.026f,.042f),metal).transform;
-            foreach(float x in new[]{-.075f,.075f})
-                Visual(lidPivot,"Post",PrimitiveType.Cube,new Vector3(x,.067f,-.30f),new Vector3(.022f,.056f,.024f),metal);
-            lidSwitch=ToggleTarget(lidPivot,"Open or close waste bin",new Vector3(0,.068f,-.187f),
-                new Vector3(.423f,.11f,.384f),ToggleBin);
-            pourStarts=new Pose[cookies.Length];
-
-            // The original lever points into the back wall. Put the mixer and its
-            // water outlet closer to the front, with the control facing the cook.
-            faucet.enabled=false;
-            faucet.GetComponent<BoxCollider>().enabled=false;
-            lever=faucet.transform;
-            lever.parent.localPosition-=Vector3.forward*.175f;
-            lever.localRotation=Quaternion.Euler(0,180f,0);
-            var blue=new Color(.06f,.52f,.86f);
-            Visual(lever,"Cold water grip",PrimitiveType.Capsule,new Vector3(0,.022f,.158f),
-                new Vector3(.055f,.05f,.055f),blue).transform.localRotation=Quaternion.Euler(90,0,0);
-            tapSwitch=ToggleTarget(lever,"Cold water lever",new Vector3(0,.022f,.113f),
-                new Vector3(.16f,.133f,.25f),ToggleTap);
-            var stream=water.transform.Find("Water stream");
-            stream.localPosition=Vector3.down*.16f;
-            stream.localScale=new Vector3(.034f,.16f,.034f);
-            waterTarget.position=water.transform.position-Vector3.up*.15f;
-            waterAim=lever.Find("Grab point");
-            sinkStand.localPosition+=Vector3.forward*.57f;
+            spillEdges = new Vector3[cookies.Length];
+            pourStarts = new Pose[cookies.Length];
+            lidSwitch.selectEntered.AddListener(_ => { if (CanTrain) ToggleBin(); });
+            tapSwitch.selectEntered.AddListener(_ => { if (CanTrain) ToggleTap(); });
         }
 
         private void ToggleBin()
@@ -310,32 +201,6 @@ namespace Kitchen.Training
         private void UpdateDiscard(float dt)
         {
             if (!burnt || hot || heating) return;
-            if (emptied)
-            {
-                if (tray.isSelected) return;
-                if (!returningTray)
-                {
-                    returningTray=true;
-                    trayRelease=new Pose(tray.transform.position,tray.transform.rotation);
-                    var body=tray.GetComponent<Rigidbody>();
-                    body.isKinematic=true;
-                    body.useGravity=false;
-                    ReturnMitts();
-                }
-                returnTime+=dt;
-                float t=Mathf.SmoothStep(0,1,returnTime/1.35f);
-                var home=origins[tray];
-                var end=tray.transform.parent.TransformPoint(home.position);
-                tray.transform.SetPositionAndRotation(Vector3.Lerp(trayRelease.position,end,t)+Vector3.up*(1.8f*t*(1-t)),
-                    Quaternion.Slerp(trayRelease.rotation,tray.transform.parent.rotation*home.rotation,t));
-                if (returnTime<1.35f) return;
-                ResetProp(tray);
-                returningTray=emptied=false;
-                c3=true;
-                burnt=false;
-                BeginSheet();
-                return;
-            }
             if (!tipping)
             {
                 if (!tray.isSelected || !LidOpen || !Tilted(tray.transform) || !OverMouth()) return;
@@ -391,20 +256,24 @@ namespace Kitchen.Training
             for(int i=0;i<cookies.Length;i++)
                 cookies[i].transform.SetPositionAndRotation(slots[i].position,slots[i].rotation);
             tipping=false;
-            emptied=true;
             ApplyCookieMaterial(yellow);
             portions=0;
             coolElapsed=bakeElapsed=0;
             smoke.SetActive(false);
             dock=lastDock=Dock.None;
-            trayWasHeld=false;
+            // The player owns the empty tray. A release during the cookie animation
+            // also needs gravity, since UpdateTray was suspended while tipping.
+            trayWasHeld=tray.isSelected;
+            if (!trayWasHeld) Undock(tray);
+            c3=true;
+            burnt=false;
+            ReturnMitts();
+            BeginSheet();
             PlayTone();
         }
 
         private string DiscardInstruction()
         {
-            if (returningTray) return "Empty tray returning to the forming board.";
-            if (emptied) return "Cookies discarded. Release the empty tray to return it to the worktop.";
             if (tipping) return "Let the burned cookies fall into the open bin.";
             if (!LidOpen) return "Open the bin next to the sink. Reach out and grip the lid.";
             if (!tray.isSelected) return "Grip the cooled tray. Carry it over the open bin by the sink.";

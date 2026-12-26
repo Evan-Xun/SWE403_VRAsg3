@@ -19,6 +19,20 @@ namespace Kitchen.Training
         private readonly HashSet<Rigidbody> supported = new();
         private float tareGrams;
         private int displayedGrams = int.MinValue;
+        private Rigidbody recipeBowl;
+        private float recipeZero;
+        internal Transform Platform => platform.transform;
+        internal Vector3 Top => platform.transform.TransformPoint(platform.center+Vector3.up*(platform.size.y*.5f));
+
+        // The mixing bowl is snapped and kinematic on the weighing pan. Count it
+        // once, excluding hands and the measuring cup touching the rim.
+        internal void WeighBowl(Rigidbody body, float zeroKilograms)
+        {
+            recipeBowl = body;
+            recipeZero = zeroKilograms*1000f;
+            tareGrams = 0;
+            RefreshWeight();
+        }
 
         public float GrossGrams { get; private set; }
         public int NetGrams => Mathf.RoundToInt(GrossGrams - tareGrams);
@@ -43,7 +57,7 @@ namespace Kitchen.Training
         public void Tare()
         {
             RefreshWeight();
-            tareGrams = GrossGrams;
+            tareGrams = recipeBowl ? recipeZero : GrossGrams;
             UpdateDisplay();
             Tared?.Invoke();
         }
@@ -52,6 +66,15 @@ namespace Kitchen.Training
         {
             if (!platform || !display) return;
 
+            if (recipeBowl)
+            {
+                supported.Clear();
+                supported.Add(recipeBowl);
+                GrossGrams=recipeBowl.mass*1000f;
+                tareGrams=recipeZero;
+                UpdateDisplay();
+                return;
+            }
             Transform frame = platform.transform;
             Vector3 halfExtents = Vector3.Scale(platform.size * .5f, frame.lossyScale);
             Vector3 surface = frame.TransformPoint(platform.center + Vector3.up * (platform.size.y * .5f));

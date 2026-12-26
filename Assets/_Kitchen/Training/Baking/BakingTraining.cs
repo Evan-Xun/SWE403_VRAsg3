@@ -63,7 +63,7 @@ namespace Kitchen.Training
         private TrainingRoundScore score;
         private int ingredients, cupIngredient, portions, temperature = 150, minutes = 8;
         private float cupBaseMass, mixElapsed, bakeElapsed, spinDown, coolElapsed, aidElapsed;
-        private bool tared, mixerRunning, heating, hot, burnt, cutLoaded, bowlDocked, c1, c2, c3, active, aidAnswerCorrect;
+        private bool onScale, mixerRunning, heating, hot, burnt, cutLoaded, bowlDocked, c1, c2, c3, active, aidAnswerCorrect;
         private Dock dock, lastDock;
         private BakingStage stage;
         private string feedback = "";
@@ -97,6 +97,10 @@ namespace Kitchen.Training
             SetupPower();
             foreach (var item in GetComponentsInChildren<XRGrabInteractable>(true))
                 origins[item] = new Pose(item.transform.localPosition, item.transform.localRotation);
+            KitchenGripPose.ConfigureRoom(transform);
+            trayWorktop = new GameObject("Tray worktop guide").transform;
+            trayWorktop.SetParent(transform,false);
+            trayWorktop.SetPositionAndRotation(tray.transform.position, tray.transform.rotation);
             cupBaseMass = cup.GetComponent<Rigidbody>().mass;
             tray.throwOnDetach = false; bowl.throwOnDetach = false;
             cookieRenderers = cookies.SelectMany(cookie => cookie.GetComponentsInChildren<Renderer>(true)).ToArray();
@@ -125,6 +129,8 @@ namespace Kitchen.Training
             active = true; score = new TrainingRoundScore();
             bowlDocked = Near(bowl.transform, bowlSeat, .16f);
             bowlWasHeld = bowl.isSelected; trayWasHeld = tray.isSelected;
+            bowlBody=bowl.GetComponent<Rigidbody>();
+            emptyBowlMass=bowlBody.mass;
             scale.Tared += OnTare; unsubscribe.Add(() => scale.Tared -= OnTare);
             Bind(mixerStart, StartMixer); Bind(mixerStop, StopMixer);
             Bind(ovenTemp, ChangeTemperature); Bind(ovenTime, ChangeTime);
@@ -303,12 +309,42 @@ namespace Kitchen.Training
         private bool HotAccess => stage == BakingStage.TakeBurnt || stage == BakingStage.TakeGood ||
             stage == BakingStage.CoolBurnt || stage == BakingStage.CoolGood;
 
+        private Rigidbody bowlBody;
+        private float emptyBowlMass;
+        private const int FlourGrams = 120, SugarGrams = 50;
+        private bool NeedPowder => (ingredients & (Flour|Sugar)) != (Flour|Sugar);
+        private bool Weighing => onScale && !bowl.isSelected;
         private void OnTare()
         {
             if (!CanTrain || stage != BakingStage.Ingredients) return;
-            if (cupIngredient == 0 && scale.IsSupported(cup.GetComponent<Rigidbody>()))
-            { tared = true; Notice("Cup zeroed. Add one powder portion."); }
-            else Notice("Place the empty measuring cup on the scale and zero it.");
+            Notice(Weighing ? "The scale resets for each ingredient." : "Put the mixer bowl on the scale first.");
+        }
+
+        private void ReadRecipeWeight()
+        {
+            int flourWeight=(ingredients & Flour)!=0 ? FlourGrams : 0;
+            int sugarWeight=(ingredients & Sugar)!=0 ? SugarGrams : 0;
+            bowlBody.mass=emptyBowlMass+(flourWeight+sugarWeight)*.001f;
+            bool weighingSugar=cupIngredient==Sugar || sugarWeight>0;
+            scale.WeighBowl(bowlBody,emptyBowlMass+(weighingSugar?flourWeight*.001f:0));
+        }
+
+        private void SeatOnScale()
+        {
+            onScale=true;
+            bowlDocked=false;
+            bowlBody.isKinematic=true;
+            bowlBody.useGravity=false;
+            var t=bowl.transform;
+            t.rotation=bowlSeat.rotation;
+            var offset=t.TransformVector(bowlHit.center-Vector3.up*bowlHit.size.y*.5f);
+            // Keep the rim clear of the front LCD. The flat base still sits on the pan.
+            t.position=scale.Top-offset-scale.Platform.forward*.042f;
+            bowlBody.position=t.position;
+            bowlBody.rotation=t.rotation;
+            ReadRecipeWeight();
+            PlayTone();
+            Notice(ingredients==0 && cupIngredient==0 ? "Bowl ready! 0 g. Scoop 120 g of flour." : "Bowl back on the scale.");
         }
 
         private void AddIngredient(int ingredient)
@@ -322,17 +358,38 @@ namespace Kitchen.Training
             float level = .55f + .12f * new[] { Flour, Sugar, Butter, Egg }.Count(bit => (ingredients & bit) != 0);
             bowlFilling.transform.localScale = new Vector3(.15f, .035f * level, .15f);
             PlayTone(); Notice("");
+            if (ingredient==Flour || ingredient==Sugar)
+            {
+                ReadRecipeWeight();
+                Notice(ingredient==Flour ? "Flour: 120 g. Now scoop the sugar." : "Sugar: 50 g. Perfect! Cut the butter next.");
+            }
             if (ingredient == Egg) BeginWash();
             else if (ingredients == All && washed) Transition(BakingStage.Connect);
         }
 
         private void UpdateBowl()
         {
-            if (bowl.isSelected) bowlDocked = false;
-            if (!bowl.isSelected && bowlWasHeld)
+            if (bowl.isSelected)
             {
-                bowlDocked = Near(bowl.transform, bowlSeat, .16f);
-                if (!bowlDocked) Undock(bowl);
+                bowlDocked=false;
+                if (onScale)
+                {
+                    onScale=false;
+                    scale.WeighBowl(null,0);
+                    if (NeedPowder) Notice("Put the bowl back on the scale.");
+                }
+            }
+            else if (bowlWasHeld)
+            {
+                Vector3 delta=bowl.transform.position-scale.Top;
+                if (stage==BakingStage.Ingredients && Mathf.Abs(delta.y)<.29f &&
+                    Vector3.ProjectOnPlane(delta,Vector3.up).sqrMagnitude<.24f*.24f)
+                    SeatOnScale();
+                else
+                {
+                    bowlDocked=Near(bowl.transform,bowlSeat,.19f);
+                    if (!bowlDocked) Undock(bowl);
+                }
             }
             bowlWasHeld = bowl.isSelected;
         }
@@ -393,6 +450,12 @@ namespace Kitchen.Training
                 PresentDough();
             }
         }
+
+        private Transform trayWorktop;
+        // Suggest the worktop only when the next star needs a tray. Nearby flat
+        // surfaces work too. Unmould continues to use the actual tray slots.
+        private bool FetchTray => c3 && Rolled && portions == 0 && falling < 0 &&
+            (tray.transform.up.y < .8f || !Near(tray.transform,trayWorktop,.68f));
 
         private void UpdateForming()
         {
@@ -519,7 +582,7 @@ namespace Kitchen.Training
                 {
                     trayGrip = new GameObject("Oven tray front lip").transform;
                     trayGrip.SetParent(tray.transform,false);
-                    trayGrip.localPosition = new Vector3(0,.035f,-.205f);
+                    trayGrip.localPosition = new Vector3(0,.115f,-.205f);
                 }
                 trayHand = hand;
                 oldTrackRotation = tray.trackRotation;
@@ -537,7 +600,7 @@ namespace Kitchen.Training
 
         private void UpdateTray()
         {
-            if (tipping || emptied) return;
+            if (tipping) return;
             if (trayHand && (!trayHand.isActiveAndEnabled || !trayHand.IsSelecting(tray)))
             {
                 ReturnAutoTray();
@@ -670,7 +733,7 @@ namespace Kitchen.Training
             }
             if (target == (IXRSelectInteractable)tray)
             {
-                if (returningTray || (dock == Dock.Oven && stage == BakingStage.LoadOven)) return false;
+                if (dock == Dock.Oven && stage == BakingStage.LoadOven) return false;
                 if (heating || stage == BakingStage.BurnAid || stage == BakingStage.AidQuestion || stage == BakingStage.Complete) return false;
                 if (hot) return side >= 0 && protectedHands[side] && (c3 || BothMitts) && HotAccess &&
                     (dock != Dock.Oven || door.Angle >= 30f);
@@ -818,6 +881,7 @@ namespace Kitchen.Training
                 BakingStage.MixerStopped => guard.GetAttachTransform(null),
                 BakingStage.MoveDough => dough.isSelected || bowl.isSelected ? formingTarget :
                     BowlAccessible() ? dough.transform : guard.GetAttachTransform(null),
+                BakingStage.Forming when FetchTray => tray.isSelected ? trayWorktop : tray.transform,
                 BakingStage.Forming when falling>=0 => null,
                 BakingStage.Forming => !Rolled ? pin.isSelected ? rolledDough.transform : pin.transform : !cutter.isSelected ? cutter.transform : cutLoaded
                     ? slots.FirstOrDefault(slot => !cookies[System.Array.IndexOf(slots, slot)].activeSelf) : nextStamp,
@@ -830,7 +894,6 @@ namespace Kitchen.Training
                 BakingStage.TakeBurnt or BakingStage.TakeGood => (!c3 || burnedThisRound) && !BothMitts ? mitts.FirstOrDefault(m => m.gameObject.activeSelf)?.transform :
                     door.Angle < 30f && dock == Dock.Oven ? door.GetAttachTransform(null) : tray.isSelected ? coolingSlot : tray.transform,
                 BakingStage.CoolBurnt or BakingStage.CoolGood => coolingSlot,
-                BakingStage.Discard when emptied => tray.transform,
                 BakingStage.Discard when !LidOpen => binHandle,
                 BakingStage.Discard => tray.isSelected || tipping ? discardTarget : tray.transform,
                 BakingStage.BurnAid => tapOn ? waterTarget : waterAim,
@@ -844,7 +907,8 @@ namespace Kitchen.Training
 
         private Transform IngredientGuide()
         {
-            if (cupIngredient != 0) return BowlAccessible() ? cup.isSelected ? ingredientTarget : cup.transform : guard.GetAttachTransform(null);
+            if (NeedPowder && !Weighing) return bowl.isSelected ? scale.Platform : bowl.transform;
+            if (cupIngredient != 0) return cup.isSelected ? ingredientTarget : cup.transform;
             if ((ingredients & (Flour | Sugar)) != (Flour | Sugar))
             {
                 bool first = (ingredients & Flour)==0;
@@ -852,7 +916,6 @@ namespace Kitchen.Training
                 var mouth = first ? flourMouth : sugarMouth;
                 if (Near(lid,mouth,.061f)) return lid;
                 if (cup.isSelected) return mouth;
-                if (tared) return (first ? flour : sugar).isSelected ? cupMouth : mouth;
                 return cup.transform;
             }
             if ((ingredients & Butter)==0 && !sliced) return knife.isSelected ? block.transform : knife.transform;
@@ -863,11 +926,18 @@ namespace Kitchen.Training
 
         private string PrepStep()
         {
-            if (cupIngredient!=0) return !BowlAccessible() ? "Lift mixer head or remove bowl." : "Tilt the filled cup over the bowl.";
-            if ((ingredients & (Flour|Sugar))!=(Flour|Sugar))
+            if (NeedPowder && !Weighing) return bowl.isSelected ? "Set the bowl on the scale. It will reset to 0 g." :
+                "Take the mixing bowl to the scale first.";
+            if (cupIngredient!=0) return cupIngredient==Flour ? "Tip the cup into the bowl for 120 g of flour." :
+                "Tip the cup into the bowl for 50 g of sugar.";
+            if (NeedPowder)
             {
-                string name=(ingredients & Flour)==0 ? "flour" : "sugar";
-                return tared ? $"Pour {name} into your cup." : $"Open the {name} jar. Scoop with your cup!";
+                bool first=(ingredients & Flour)==0;
+                var lid=first ? flourLid : sugarLid;
+                var mouth=first ? flourMouth : sugarMouth;
+                string name=first ? "flour" : "sugar";
+                if (Near(lid,mouth,.061f)) return $"Open the {name} jar.";
+                return first ? "Scoop flour once with the cup (120 g)." : "Scoop sugar once with the cup (50 g).";
             }
             if ((ingredients & Butter)==0 && !sliced) return "Grip the small knife. Cut the butter.";
             if (!BowlAccessible()) return "Lift mixer head or remove bowl.";
@@ -884,6 +954,7 @@ namespace Kitchen.Training
                 (ingredients&Butter)==0?sliced?Pic.Butter:Pic.Knife:Pic.Egg;
             (string title,int step,Pic art,bool alert)=stage switch
             {
+                BakingStage.Ingredients when NeedPowder && !Weighing => ("Weigh the ingredients",1,Pic.Mixer,false),
                 BakingStage.Ingredients => ("Let's make cookies!",1,food,false),
                 BakingStage.HandWash => ("Sticky hands!",1,wash==WashStep.CleanTool && ReplaceButter?Pic.Bin:Pic.Wash,true),
                 BakingStage.Connect => ("Power up",2,Pic.Plug,false),
@@ -929,6 +1000,7 @@ namespace Kitchen.Training
             BakingStage.MoveDough when dough.isSelected => "Lower the dough onto the wooden board to snap it in place.",
             BakingStage.MoveDough when bowl.isSelected => "Tilt the bowl over the wooden board to tip out the dough.",
             BakingStage.MoveDough => BowlAccessible() ? "Take the dough to the board or tip the bowl over it." : "Grip the clear tab and lift the mixer head.",
+            BakingStage.Forming when FetchTray => tray.isSelected ? "Set the tray flat beside the dough." : "Find your empty tray. Bring it back for the next stars.",
             BakingStage.Forming when !Rolled => $"Grip rolling pin. Roll back and forth over dough. {Mathf.RoundToInt(travel/.42f*100)}%",
             BakingStage.Forming => cutLoaded ? "Lift the filled star over the tray. It releases automatically." : $"Press into fresh dough, clear of the holes.  {portions}/{slots.Length}",
             BakingStage.LoadOven when temperature!=170 || minutes!=12 => "Set TEMP to 170 and TIME to 12.",

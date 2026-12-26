@@ -8,8 +8,8 @@ namespace Kitchen.Training
 {
     public sealed partial class BakingTraining
     {
-        private XRGrabInteractable knife, pin, pat, block;
-        private Transform edge;
+        [SerializeField] private XRGrabInteractable knife, pin, pat, block;
+        [SerializeField] private Transform edge;
         private Vector3 pinLast;
         private bool sliced, rolling, eggBusy, cupReady;
         private float travel;
@@ -38,72 +38,21 @@ namespace Kitchen.Training
             return go;
         }
 
-        private XRGrabInteractable Tool(GameObject go, Vector3 centre, Vector3 size, Vector3 grip)
-        {
-            var hit = go.AddComponent<BoxCollider>();
-            hit.center = centre;
-            hit.size = size;
-            var hand = new GameObject("Grip").transform;
-            hand.SetParent(go.transform, false);
-            hand.localPosition = grip;
-            var body = go.AddComponent<Rigidbody>();
-            body.mass = .18f;
-            body.interpolation = RigidbodyInterpolation.Interpolate;
-            body.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
-            var item = go.AddComponent<XRGrabInteractable>();
-            item.attachTransform = hand;
-            item.throwOnDetach = false;
-            item.movementType = XRBaseInteractable.MovementType.Kinematic;
-            item.interactionLayers = cup.interactionLayers;
-            item.attachEaseInTime = .10f;
-            return item;
-        }
-
         private readonly Transform[] toppings = new Transform[4];
-        private Mesh star, shellMesh, servingDish;
-        private Transform butterVisual;
-        private Vector3 cutScale, cutPosition;
-        private BoxCollider butterHit;
-        private Vector3 cutSize;
+        private Mesh shellMesh;
+        [SerializeField] private Transform butterVisual;
+        [SerializeField] private Vector3 cutScale, cutPosition;
+        [SerializeField] private BoxCollider butterHit;
+        [SerializeField] private Vector3 cutSize;
 
-        private void PrepareButter()
-        {
-            // The ceramic, trim and decorative spreader share a mesh. Keep the
-            // first two submeshes on this instance only, leaving the source intact.
-            var plate = block.transform.parent.Find("Butter serving dish");
-            var filter = plate.GetComponent<MeshFilter>();
-            servingDish = Instantiate(filter.sharedMesh);
-            servingDish.subMeshCount = 2;
-            filter.sharedMesh = servingDish;
-            var surface = plate.GetComponent<Renderer>();
-            surface.sharedMaterials = surface.sharedMaterials.Take(2).ToArray();
-
-            pat.gameObject.SetActive(false);
-            butterVisual = block.transform.Find("Vinish butter");
-            cutScale = butterVisual.localScale;
-            cutPosition = butterVisual.localPosition;
-            butterHit = block.GetComponent<BoxCollider>();
-            cutSize = butterHit.size;
-            // Extend the single bevelled block across the missing portion.
-            const float whole = 1.25f;
-            butterVisual.localScale = Vector3.Scale(cutScale,new Vector3(whole,1,1));
-            butterVisual.localPosition = new Vector3(cutPosition.x*whole,cutPosition.y,cutPosition.z);
-            butterHit.size = new Vector3(cutSize.x*whole,cutSize.y,cutSize.z);
-        }
         private float warmup;
 
         private void OnDestroy()
         {
             if (cable) Destroy(cable);
             if (crackle) Destroy(crackle);
-            if (binShell) Destroy(binShell);
             if (click) Destroy(click);
-            foreach (var mesh in bezels) Destroy(mesh);
-            if (servingDish) Destroy(servingDish);
-            if (star) Destroy(star);
-            if (cutterMesh) Destroy(cutterMesh);
             if (pastryMesh) Destroy(pastryMesh);
-            if (yellow) Destroy(yellow);
             if (shellMesh) Destroy(shellMesh);
         }
 
@@ -134,7 +83,6 @@ namespace Kitchen.Training
             }
         }
 
-        // Replace the circular samples in the cutter and on the tray with the same extruded star.
         private Mesh HalfShell()
         {
             if(shellMesh) return shellMesh;
@@ -167,48 +115,6 @@ namespace Kitchen.Training
         {
             ShapeCookies();
             SetupDough();
-            pat = butter.First(x => x.name.Contains("sliced"));
-            block = butter.First(x => x != pat);
-            PrepareButter();
-            pat.enabled = false;
-            pat.GetComponent<Rigidbody>().isKinematic = true;
-            block.GetComponent<Rigidbody>().isKinematic = true;
-            block.enabled = false;
-            var tool = new GameObject("BA_Butter knife");
-            tool.transform.SetParent(block.transform.parent, false);
-            tool.transform.localPosition = new Vector3(-.60f,.936f,-.25f);
-            knife = Tool(tool, new Vector3(0,0,.045f), new Vector3(.037f,.032f,.213f),Vector3.zero);
-            var steel = new Color(.76f,.82f,.88f);
-            var handle = Visual(tool.transform,"Walnut handle",PrimitiveType.Capsule,Vector3.zero,
-                new Vector3(.031f,.062f,.031f),new Color(.26f,.075f,.032f));
-            handle.transform.localRotation = Quaternion.Euler(90,0,0);
-            Visual(tool.transform,"Ferrule",PrimitiveType.Cube,new Vector3(0,0,.052f),
-                new Vector3(.032f,.032f,.015f),new Color(.95f,.60f,.17f));
-            edge = Visual(tool.transform,"Rounded blade",PrimitiveType.Cube,new Vector3(0,0,.102f),
-                new Vector3(.005f,.028f,.095f),steel).transform;
-            Visual(tool.transform,"Tip",PrimitiveType.Sphere,new Vector3(0,0,.149f),new Vector3(.005f,.028f,.026f),steel);
-            var roller = GetComponentsInChildren<Transform>(true).First(t => t.name == "Rolling pin");
-            var parent = roller.parent;
-            var meshBounds = new Bounds();
-            bool first = true;
-            foreach (var r in roller.GetComponentsInChildren<MeshRenderer>(true))
-            {
-                var b = r.localBounds;
-                for(int n = 0; n < 8; n++)
-                {
-                    var ext = Vector3.Scale(b.extents,new Vector3((n&1)==0?-1:1,(n&2)==0?-1:1,(n&4)==0?-1:1));
-                    var point = roller.InverseTransformPoint(r.transform.TransformPoint(b.center + ext));
-                    if (first) { meshBounds = new Bounds(point,Vector3.zero); first=false; }
-                    else meshBounds.Encapsulate(point);
-                }
-            }
-            var root = new GameObject("BA_Rolling pin");
-            root.transform.SetParent(parent,false);
-            root.transform.SetPositionAndRotation(roller.TransformPoint(meshBounds.center),parent.rotation);
-            roller.SetParent(root.transform,true);
-            var size = meshBounds.size;
-            var diameter = Mathf.Clamp(Mathf.Min(size.x,size.y,size.z),.055f,.105f);
-            pin = Tool(root, Vector3.zero, new Vector3(Mathf.Max(size.x,size.y,size.z),diameter,diameter), Vector3.zero);
             fillScale[0] = flourFilling.transform.localScale;
             fillScale[1] = sugarFilling.transform.localScale;
             for(int i=0;i<2;i++)
@@ -249,7 +155,7 @@ namespace Kitchen.Training
 
         private void UpdateIngredients()
         {
-            if (!sliced && knife.isSelected)
+            if (!NeedPowder && !sliced && knife.isSelected)
             {
 
                 // Let either end of the edge cross the butter, including a tilted wrist.
@@ -281,10 +187,10 @@ namespace Kitchen.Training
                 if (!Tilted(cup.transform) || (!Near(cupMouth,flourMouth,.18f) && !Near(cupMouth,sugarMouth,.18f)))
                     cupReady=true;
             }
-            if (!cupReady || !cup.isSelected || !Tilted(cup.transform) || !OverBowl(cupMouth.position)) return;
+            if (!Weighing || !cupReady || !cup.isSelected || !Tilted(cup.transform) || !OverBowl(cupMouth.position)) return;
             if (!BowlAccessible()) { Notice("Lift the mixer head before pouring."); return; }
             int ingredient=cupIngredient;
-            cupIngredient=0; tared=false;
+            cupIngredient=0;
             cup.GetComponent<Rigidbody>().mass=cupBaseMass;
             cupFilling.SetActive(false);
             StartCoroutine(Fall(cupMouth.position,ingredientTarget.position-Vector3.up*.05f,
@@ -310,12 +216,15 @@ namespace Kitchen.Training
             bool open = !Near(lid,mouth,.061f);
             bool pouring = open && Vector3.Dot(jar.transform.up,Vector3.up)<.48f;
             bool needed = (ingredients & bit)==0 && cupIngredient!=bit;
-            bool available = cupIngredient==0 && needed;
+            bool next=bit==Flour ? (ingredients & Flour)==0 : (ingredients & Flour)!=0;
+            bool available = stage==BakingStage.Ingredients && Weighing && next && cupIngredient==0 && needed;
             var delta = cupMouth.position-mouth.position;
             float lateral = Vector3.ProjectOnPlane(delta,Vector3.up).magnitude;
             bool scoop = cup.isSelected && !pouring && lateral<.126f && delta.y>-.125f && delta.y<.095f;
             bool catchCup = pouring && lateral<.131f && delta.y<.055f && delta.y>-.37f && !Tilted(cup.transform);
-            if (needed && !open && (scoop || (jar.isSelected && Tilted(jar.transform)))) Notice("Lift off the lid first.");
+            if (scoop && needed && !Weighing) Notice("Place the mixer bowl on the scale first.");
+            else if (scoop && needed && !next) Notice("Measure flour before sugar.");
+            else if (needed && !open && (scoop || (jar.isSelected && Tilted(jar.transform)))) Notice("Lift off the lid first.");
             if (flow.activeSelf != (pouring && stock[i]>.001f)) flow.SetActive(!flow.activeSelf);
             if (!pouring && stock[i]>.001f) pourClock[i]=0;
             if (flow.activeSelf)
@@ -339,7 +248,8 @@ namespace Kitchen.Training
                 stock[i]=Mathf.Max(0,stock[i]-.30f);
                 cupIngredient=bit;
                 cupReady=!scoop;
-                int grams=bit==Flour ? 120 : 50;
+                int grams=bit==Flour ? FlourGrams : SugarGrams;
+                if (bit==Sugar) ReadRecipeWeight();
                 cup.GetComponent<Rigidbody>().mass=cupBaseMass+grams/1000f;
                 cupFilling.SetActive(true);
                 cupFilling.transform.localScale=new Vector3(.075f,bit==Flour?.042f:.025f,.075f);
@@ -374,7 +284,7 @@ namespace Kitchen.Training
 
         private void Crack(XRGrabInteractable egg,bool trigger)
         {
-            if (!CanTrain || eggBusy || !egg.isSelected || stage!=BakingStage.Ingredients || (ingredients & Egg)!=0) return;
+            if (NeedPowder || !CanTrain || eggBusy || !egg.isSelected || stage!=BakingStage.Ingredients || (ingredients & Egg)!=0) return;
             var center=egg.transform.TransformPoint(0,.04f,0);
             var offset=center-ingredientTarget.position;
             float r=Vector3.ProjectOnPlane(offset,Vector3.up).magnitude;
@@ -580,4 +490,3 @@ namespace Kitchen.Training
         }
     }
 }
-

@@ -34,52 +34,14 @@ namespace Kitchen.Training
 
         // One sheet in the slot and up to one in each hand. Keep a spare
         // for the used sheet if it has been placed beside the sink.
-        private readonly XRGrabInteractable[] towels = new XRGrabInteractable[4];
+        [SerializeField] private XRGrabInteractable[] towels = new XRGrabInteractable[4];
         private XRGrabInteractable fresh, used;
         private float feed;
-        private Transform dispenser;
+        [SerializeField] private Transform dispenser;
         private static readonly Vector3 Slot = Vector3.up*.08634f;
         private bool HoldingPaper
         {
             get { foreach(var towel in towels) if(towel.isSelected) return true; return false; }
-        }
-
-        private void SetupTowels()
-        {
-            dispenser=Child(waterTarget.parent,"Paper towel dispenser",new Vector3(-.595f,.909f,-.164f));
-            var prefab=Resources.Load<GameObject>("BakeryTissues");
-            MeshFilter box=null, sheet=null;
-            if(prefab)
-                foreach(var part in prefab.GetComponentsInChildren<MeshFilter>(true))
-                {
-                    if(!part.sharedMesh) continue;
-                    if(part.sharedMesh.name=="Dispenser" || part.sharedMesh.bounds.size.x>.20f) box=part;
-                    else sheet=part;
-                }
-            if(box && sheet)
-                Instantiate(box.gameObject,dispenser,false).transform.SetLocalPositionAndRotation(Vector3.zero,Quaternion.identity);
-            else
-            {
-                Debug.LogWarning("[Bakery] Missing tissue model. Using the spare dispenser.");
-                Bevel(dispenser,"Case",Vector3.up*.044f,.263f,.088f,.135f,new Color(.21f,.45f,.43f));
-                Visual(dispenser,"Slit",PrimitiveType.Cube,Vector3.up*.089f,new Vector3(.168f,.003f,.026f),Color.black);
-            }
-            for(int i=0;i<towels.Length;i++)
-            {
-                var root=Child(dispenser,"BA_Paper towel "+(i+1),Slot);
-                root.gameObject.SetActive(false);
-                if(sheet)
-                    Instantiate(sheet.gameObject,root,false).transform.SetLocalPositionAndRotation(Vector3.zero,Quaternion.identity);
-                else
-                    Visual(root,"Fold",PrimitiveType.Cube,Vector3.up*.045f,new Vector3(.155f,.09f,.004f),Color.white);
-                var item=Tool(root.gameObject,Vector3.up*.046f,new Vector3(.16f,.093f,.04f),new Vector3(-.042f,.064f,0));
-                PinTool(item);
-                item.GetComponent<Rigidbody>().mass=.004f;
-                towels[i]=item;
-            }
-            FeedSheet();
-            feed=1;
-            fresh.transform.localScale=Vector3.one;
         }
 
         private void FeedSheet()
@@ -101,7 +63,8 @@ namespace Kitchen.Training
 
         private void SetupWash()
         {
-            SetupTowels();
+            fresh = towels[0];
+            feed = 1f;
             touchTargets = new[] { pat, block, knife, cup, cutter, pin, bowl, flour, sugar, tray };
             stain = Child(transform, "Raw egg transfer", Vector3.zero);
             for(int i=0;i<5;i++)
@@ -406,4 +369,3 @@ namespace Kitchen.Training
         }
     }
 }
-

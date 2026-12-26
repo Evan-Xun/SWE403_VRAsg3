@@ -22,6 +22,7 @@ namespace Kitchen.Training
             if (!level || !level.Room)
                 return;
 
+            WesternTabletop.Prepare(level.Room);
             foreach (var grab in level.Room.GetComponentsInChildren<XRGrabInteractable>())
                 grabPoses.Add(new GrabPose(grab));
 

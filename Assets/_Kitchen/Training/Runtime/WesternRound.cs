@@ -3,9 +3,9 @@ using System.Collections.Generic;
 
 namespace Kitchen.Training
 {
-    internal enum WesternItem { Chicken, Salad, RawTongs, CleanTongs, Probe, Plate, MeatKnife, VegetableKnife }
-    internal enum WesternStep { Prep, Cut, Bowl, Season, Pan, Sear, Flip, Cook, Probe, HeatOff, Wash, Toss, Plate, Serve, Quiz, Complete }
-    internal enum WesternRecovery { None, Decide, Review, Discard, Isolate, FirstWash, Counter, Sanitize, FinalWash }
+    internal enum WesternItem { Chicken, Salad, RawTongs, CleanTongs, Probe, Plate, MeatKnife, VegetableKnife, Spatula, RedBoard, GreenBoard, Pan, Seasoning, Bowl }
+    internal enum WesternStep { Prep, ScoreMeat, Cut, FetchDish, Bowl, Season, Pan, Sear, Flip, Cook, Probe, HeatOff, Scoop, Wash, Toss, Plate, Serve, Quiz, Complete }
+    internal enum WesternRecovery { None, Decide, Review, Discard, Isolate, FirstWash, Counter, FinalWash }
     internal enum WesternContaminationChoice { ChangeTongs, DiscardAndClean, ServeSalad }
     internal enum WesternQuizChoice { ReplaceTongs, DiscardSalad, SanitizePlateAndTongs }
     internal enum WesternFirstAid { None, Pressure, Rinse, Clean, Dry, Dress, Glove, Discard, CleanBoard }
@@ -65,16 +65,20 @@ namespace Kitchen.Training
             {
                 if (Completed) return WesternStep.Complete;
                 if (QuizPending) return WesternStep.Quiz;
-                if (!ChickenStaged || !SaladStaged) return WesternStep.Prep;
-                if (!SaladCut) return WesternStep.Cut;
-                if (!SaladInBowl) return WesternStep.Bowl;
+                if (!ChickenStaged) return WesternStep.Prep;
+                if (MeatStrokes < 3) return WesternStep.ScoreMeat;
                 if (!seasoned) return WesternStep.Season;
+                if (!SaladStaged) return WesternStep.Prep;
+                if (!SaladCut) return WesternStep.Cut;
+                if (!DishCollected && !ChickenPlated) return WesternStep.FetchDish;
+                if (!SaladInBowl && !SaladPlated) return WesternStep.Bowl;
                 if (!InPan && !ChickenPlated) return WesternStep.Pan;
                 if (FirstSide < 2.5f) return WesternStep.Sear;
                 if (!Flipped) return WesternStep.Flip;
                 if (SecondSide < 1.5f) return WesternStep.Cook;
                 if (!Verified) return WesternStep.Probe;
                 if (Heat) return WesternStep.HeatOff;
+                if (!ChickenPlated) return WesternStep.Scoop;
                 if (!HandsClean) return WesternStep.Wash;
                 if (!SaladTossed) return WesternStep.Toss;
                 if (!ChickenPlated || !SaladPlated) return WesternStep.Plate;
@@ -101,7 +105,34 @@ namespace Kitchen.Training
             if (!NormalPlay || IsUnsafe(item))
                 return false;
             if (item == WesternItem.Chicken) ChickenStaged = true;
-            else if (item == WesternItem.Salad) SaladStaged = true;
+            else if (item == WesternItem.Salad && seasoned) SaladStaged = true;
+            else return false;
+            return true;
+        }
+
+        public int MeatStrokes { get; private set; }
+        public bool DishCollected { get; private set; }
+        public bool MeatReady => seasoned;
+        public void PickDish() { if (SaladCut) DishCollected = true; }
+        public void ScoreMeat()
+        {
+            if (NormalPlay && Step == WesternStep.ScoreMeat) MeatStrokes++;
+        }
+
+        public void WrongBoard(WesternItem food)
+        {
+            if (!NormalPlay) return;
+            Penalize(TrainingScoreItem.Habits,"wrong-board-"+food,food == WesternItem.Chicken ?
+                "Wrong board! Use the RED board and RED knife for chicken." :
+                "Change boards! Use the GREEN board and GREEN knife for lettuce.");
+        }
+
+        public bool Scoop()
+        {
+            if (!NormalPlay || Step != WesternStep.Scoop || IsUnsafe(WesternItem.Spatula) ||
+                IsUnsafe(WesternItem.Plate)) return false;
+            InPan = false;
+            ChickenPlated = true;
             return true;
         }
 
@@ -136,9 +167,22 @@ namespace Kitchen.Training
             if (!wrong && !IsUnsafe(blade)) return;
             contaminated.Add(blade);
             SoilFood(food, wrong ? "Wrong knife" : "Unsafe blade");
+            if (wrong) Say(food == WesternItem.Salad ?
+                "Wrong knife! Discard the lettuce. Use the GREEN knife and board." :
+                "Wrong knife! Discard the chicken. Use the RED knife and board.");
         }
 
         public bool UnsafeFood => IsUnsafe(WesternItem.Salad) || IsUnsafe(WesternItem.Chicken);
+
+        // A plate can receive the chopped leaves directly. Washing, tossing and
+        // the cooked chicken checks still run before the dish can be served.
+        public bool PutSaladOnPlate()
+        {
+            if (!NormalPlay || Step != WesternStep.Bowl || IsUnsafe(WesternItem.Salad) ||
+                IsUnsafe(WesternItem.Plate)) return false;
+            SaladPlated = true;
+            return true;
+        }
 
         public bool PutSaladInBowl()
         {
@@ -176,7 +220,7 @@ namespace Kitchen.Training
 
         public bool Season()
         {
-            if (!Expect(WesternStep.Season, "season", "Put both ingredients in their own prep zones first."))
+            if (!Expect(WesternStep.Season, "season", "Make three shallow cuts in the chicken first."))
                 return false;
             seasoned = true;
             return true;
@@ -204,7 +248,7 @@ namespace Kitchen.Training
                 return;
             if (ChickenPlated) contaminated.Add(WesternItem.Chicken);
             if (SaladPlated) contaminated.Add(WesternItem.Salad);
-            Penalize(TrainingScoreItem.Habits, "plate-contact", "An unsafe tool touched the plate. Sanitize the plate before serving.");
+            Penalize(TrainingScoreItem.Habits, "plate-contact", "An unsafe tool touched the plate. Rinse the plate before serving.");
         }
 
         public bool PutInPan(bool panOnBurner, WesternItem tool)
@@ -245,7 +289,7 @@ namespace Kitchen.Training
                 return false;
             if (IsUnsafe(WesternItem.Probe))
             {
-                Penalize(TrainingScoreItem.Habits, "dirty-probe", "Clean and sanitize the probe before measuring again.");
+                Penalize(TrainingScoreItem.Habits, "dirty-probe", "Rinse the probe before measuring again.");
                 return false;
             }
             Reading = temperature;
@@ -258,7 +302,7 @@ namespace Kitchen.Training
             else
             {
                 contaminated.Add(WesternItem.Probe);
-                Say(temperature + " °C · keep cooking and sanitize the probe before checking again.");
+                Say(temperature + " °C · keep cooking and rinse the probe before checking again.");
             }
             return true;
         }
@@ -340,9 +384,9 @@ namespace Kitchen.Training
         public void CleanCounter()
         {
             if (Recovery == WesternRecovery.Counter)
-                Recovery = WesternRecovery.Sanitize;
+                Recovery = WesternRecovery.FinalWash;
             else if (Recovery != WesternRecovery.None)
-                WrongRecovery("counter-order", "Isolate the dirty tool and wash hands before cleaning the prep surface.");
+                WrongRecovery("counter-order", "Rinse the dirty tool and wash hands before cleaning the prep surface.");
         }
 
         public bool Discard(WesternItem item)
@@ -370,6 +414,7 @@ namespace Kitchen.Training
             }
             else
             {
+                MeatStrokes = 0;
                 ChickenStaged = seasoned = InPan = Flipped = Verified = ChickenPlated = LowTemperature = false;
                 FirstSide = SecondSide = 0f;
                 Reading = null;
@@ -377,32 +422,17 @@ namespace Kitchen.Training
             return true;
         }
 
-        public bool Isolate(WesternItem item)
-        {
-            if (Completed || IsFood(item) || !IsUnsafe(item)) return false;
-            if (Recovery == WesternRecovery.Isolate && item == SourceTool)
-            {
-                Recovery = WesternRecovery.FirstWash;
-                return true;
-            }
-            return Recovery == WesternRecovery.None;
-        }
-
-        public bool Sanitize(WesternItem item)
+        public bool Rinse(WesternItem item)
         {
             if (Completed || IsFood(item) || !IsUnsafe(item)) return false;
             if (Recovery != WesternRecovery.None)
             {
-                if (Recovery != WesternRecovery.Sanitize || item != SourceTool)
-                {
-                    WrongRecovery("sanitize-order", "Complete the isolation and wash steps first.");
-                    return false;
-                }
-                Recovery = WesternRecovery.FinalWash;
+                if (item != SourceTool || Recovery != WesternRecovery.Isolate) return false;
+                Recovery = WesternRecovery.FirstWash;
             }
             contaminated.Remove(item);
             fallen.Remove(item);
-            Say("Tool sanitized. Use the clean rack.");
+            Say("All clean! Keep the tool or put it down.");
             return true;
         }
 
@@ -416,13 +446,13 @@ namespace Kitchen.Training
                 if (SaladPlated) contaminated.Add(WesternItem.Salad);
             }
             Say(IsFood(item) ? "WASTE · Dropped food clears in 2 seconds. No pickup needed."
-                             : "Dropped tool! Put it by the sink under the blue arrow.");
+                             : "Dropped tool! Hold it under running water.");
             return true;
         }
 
         public bool Plate(WesternItem food, WesternItem tool)
         {
-            if (!NormalPlay || !Verified || Heat || !HandsClean || !SaladTossed || !CorePassed)
+            if (food != WesternItem.Salad || !ChickenPlated || !NormalPlay || !Verified || Heat || !HandsClean || !SaladTossed || !CorePassed)
             {
                 Say("Finish cooking, turn off heat, and resolve the current safety step first.");
                 return false;
@@ -434,15 +464,10 @@ namespace Kitchen.Training
             }
             if (IsUnsafe(food) || IsUnsafe(WesternItem.Plate))
             {
-                Penalize(TrainingScoreItem.Recognition, "dirty-plate-" + food, "Replace unsafe food and sanitize the plate before plating.");
+                Penalize(TrainingScoreItem.Recognition, "dirty-plate-" + food, "Replace unsafe food and rinse the plate before plating.");
                 return false;
             }
-            if (food == WesternItem.Chicken)
-            {
-                ChickenPlated = true;
-                InPan = false;
-            }
-            else SaladPlated = true;
+            SaladPlated = true;
             return true;
         }
 
