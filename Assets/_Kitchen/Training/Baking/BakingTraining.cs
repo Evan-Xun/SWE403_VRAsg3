@@ -13,7 +13,8 @@ using UnityEngine.XR.Interaction.Toolkit.Interactors;
 namespace Kitchen.Training
 {
     public enum BakingStage { Ingredients, MixReady, Mixing, MixerSafety, MixerStopped, MoveDough,
-        Forming, LoadOven, Baking, BurntStop, TakeBurnt, CoolBurnt, Discard, BurnAid, AidQuestion,
+        Forming, LoadOven, Baking, BurntStop, TakeBurnt,
+        Discard = 12, BurnAid, AidQuestion, // Keep later stage IDs stable after removing the burnt cooldown.
         TakeGood, CoolGood, Deliver, Complete, HandWash, Connect, WetQuiz, DryHands, Unplug }
 
     [DisallowMultipleComponent]
@@ -214,6 +215,7 @@ namespace Kitchen.Training
         private void Update()
         {
             if (!CanTrain) return;
+            if (equipQueue.Count == 0) CheckMittRemoval();
             while (equipQueue.Count > 0)
             {
                 var request = equipQueue.Dequeue(); Equip(request.mitt, request.hand);
@@ -242,14 +244,14 @@ namespace Kitchen.Training
                 bakeElapsed += Time.deltaTime;
                 if (bakeElapsed >= bakingSeconds) FinishBake();
             }
-            if ((stage == BakingStage.CoolBurnt || stage == BakingStage.CoolGood) && dock == Dock.Cooling)
+            if (stage == BakingStage.CoolGood && dock == Dock.Cooling)
             {
                 coolElapsed += Time.deltaTime;
                 if (coolElapsed >= coolingSeconds)
                 {
                     hot = false;
-                    if (!burnt) c1 = true; // Safe unloading also satisfies C1.
-                    Transition(burnt ? BakingStage.Discard : BakingStage.Deliver);
+                    c1 = true; // Safe unloading also satisfies C1.
+                    Transition(BakingStage.Deliver);
                 }
             }
             MoveControls(Time.deltaTime);
@@ -307,7 +309,7 @@ namespace Kitchen.Training
         private bool Tracked(int hand) => hands[hand] && hands[hand].isActiveAndEnabled;
         private bool BothMitts => protectedHands[0] && protectedHands[1];
         private bool HotAccess => stage == BakingStage.TakeBurnt || stage == BakingStage.TakeGood ||
-            stage == BakingStage.CoolBurnt || stage == BakingStage.CoolGood;
+            stage == BakingStage.Discard || stage == BakingStage.CoolGood;
 
         private Rigidbody bowlBody;
         private float emptyBowlMass;
@@ -551,6 +553,14 @@ namespace Kitchen.Training
         {
             if (!trayHand) return;
             FinishAutoCarry();
+            // Losing tracking or pausing must not send a discarded batch back to the oven.
+            if (stage == BakingStage.Discard || !hot)
+            {
+                trayWasHeld = false;
+                dock = lastDock = Dock.None;
+                Undock(tray);
+                return;
+            }
             dock = lastDock = Dock.Oven;
             trayWasHeld = false;
             SetDocked(tray,ovenSlot,true);
@@ -564,7 +574,7 @@ namespace Kitchen.Training
             dock = lastDock = target;
             SetDocked(tray,Marker(target),true);
             if (target == Dock.Oven) Notice("Tray seated. Close the middle oven door.");
-            else if (hot) Transition(burnt ? BakingStage.CoolBurnt : BakingStage.CoolGood);
+            else if (hot) Transition(BakingStage.CoolGood);
             Debug.Log("[Bakery] Tray seated: "+target);
         }
 
@@ -587,12 +597,13 @@ namespace Kitchen.Training
                 trayHand = hand;
                 oldTrackRotation = tray.trackRotation;
                 oldMatchPosition = tray.matchAttachPosition;
-                tray.trackRotation = false;
+                // The first tray must follow a wrist tilt over the bin.
+                tray.trackRotation = burnt;
                 tray.matchAttachPosition = false;
                 tray.attachTransform = trayGrip;
                 hand.StartManualInteraction((IXRSelectInteractable)tray);
                 if (!hand.IsSelecting(tray)) { FinishAutoCarry(); continue; }
-                Notice("Tray in hand. Bring it to the cooling rack to set it down.");
+                if (!burnt) Notice("Tray in hand. Bring it to the cooling rack to set it down.");
                 Debug.Log("[Bakery] Mitt picked up hot tray");
                 break;
             }
@@ -606,7 +617,16 @@ namespace Kitchen.Training
                 ReturnAutoTray();
                 return;
             }
+            // An assisted pickup starts without Grip. Let a squeeze and release
+            // put the emptied tray down wherever the player is standing.
+            if (trayHand && !hot && trayHand.selectInput.ReadWasCompletedThisFrame())
+                FinishAutoCarry();
             TryTakeTray();
+            if (stage == BakingStage.TakeBurnt && tray.isSelected)
+            {
+                smoke.SetActive(false);
+                Transition(BakingStage.Discard);
+            }
             if (tray.isSelected || trayWasHeld)
             {
                 var hand = tray.isSelected ? tray.firstInteractorSelecting.transform : null;
@@ -616,7 +636,7 @@ namespace Kitchen.Training
                     SnapTray(Dock.Oven);
                     return;
                 }
-                if (HotAccess && (Near(tray.transform,coolingSlot,.41f) || (hand && Near(hand,coolingSlot,.43f))))
+                if (!burnt && HotAccess && (Near(tray.transform,coolingSlot,.41f) || (hand && Near(hand,coolingSlot,.43f))))
                 {
                     SnapTray(Dock.Cooling);
                     return;
@@ -691,20 +711,52 @@ namespace Kitchen.Training
             PlayTone();
         }
 
+        private void CheckMittRemoval()
+        {
+            if (!Tracked(0) || !Tracked(1) || tipping || (!protectedHands[0] && !protectedHands[1])) return;
+            for (int grabbing = 0; grabbing < 2; grabbing++)
+            {
+                int other = 1 - grabbing;
+                var hand = hands[grabbing];
+                if (!protectedHands[other] || !wornMitts[other] || hand.hasSelection ||
+                    !hand.selectInput.ReadWasPerformedThisFrame() ||
+                    !Near(hand.transform, wornMitts[other].transform, .18f)) continue;
+                // The teaching batch requires both mitts while carried. Never
+                // strip the hand supporting a hot tray, even in the second batch.
+                if (hot && tray.isSelected && (!c3 || hands[other].IsSelecting(tray)))
+                {
+                    Notice("Put the hot tray down before taking off a mitt.");
+                    return;
+                }
+                RemoveMitt(other);
+                Notice(other == 0 ? "Left mitt off." : "Right mitt off.");
+                PlayTone();
+                return;
+            }
+        }
+
+        private void RemoveMitt(int side)
+        {
+            if (wornMitts[side])
+            {
+                wornMitts[side].SetActive(false);
+                Destroy(wornMitts[side]);
+                wornMitts[side] = null;
+            }
+            if (wornSources[side])
+            {
+                wornSources[side].gameObject.SetActive(true);
+                ResetProp(wornSources[side]);
+                wornSources[side] = null;
+            }
+            protectedHands[side] = false;
+            if (skin != null && skin[side]) skin[side].enabled = true;
+        }
+
         private void ReturnMitts()
         {
-            for (int i = 0; i < 2; i++)
-            {
-                if (wornMitts[i]) { wornMitts[i].SetActive(false); Destroy(wornMitts[i]); }
-                wornMitts[i] = null;
-                if (wornSources[i])
-                {
-                    wornSources[i].gameObject.SetActive(true);
-                    ResetProp(wornSources[i]);
-                }
-                wornSources[i] = null; protectedHands[i] = false;
-                if (skin != null && skin[i]) skin[i].enabled = true;
-            }
+            RemoveMitt(0);
+            RemoveMitt(1);
         }
 
         public bool Process(IXRSelectInteractor interactor, IXRSelectInteractable target)
@@ -733,6 +785,8 @@ namespace Kitchen.Training
             }
             if (target == (IXRSelectInteractable)tray)
             {
+                // A grip near the carrying hand must not steal the hot tray from it.
+                if (hot && tray.isSelected && !hands[side].IsSelecting(tray)) return false;
                 if (dock == Dock.Oven && stage == BakingStage.LoadOven) return false;
                 if (heating || stage == BakingStage.BurnAid || stage == BakingStage.AidQuestion || stage == BakingStage.Complete) return false;
                 if (hot) return side >= 0 && protectedHands[side] && (c3 || BothMitts) && HotAccess &&
@@ -892,8 +946,9 @@ namespace Kitchen.Training
                     door.Angle > 7f ? door.GetAttachTransform(null) : ovenStart.transform,
                 BakingStage.BurntStop => ovenStop.transform,
                 BakingStage.TakeBurnt or BakingStage.TakeGood => (!c3 || burnedThisRound) && !BothMitts ? mitts.FirstOrDefault(m => m.gameObject.activeSelf)?.transform :
-                    door.Angle < 30f && dock == Dock.Oven ? door.GetAttachTransform(null) : tray.isSelected ? coolingSlot : tray.transform,
-                BakingStage.CoolBurnt or BakingStage.CoolGood => coolingSlot,
+                    door.Angle < 30f && dock == Dock.Oven ? door.GetAttachTransform(null) : stage == BakingStage.TakeGood && tray.isSelected ? coolingSlot : tray.transform,
+                BakingStage.CoolGood => coolingSlot,
+                BakingStage.Discard when !BothMitts => mitts.FirstOrDefault(m => m.gameObject.activeSelf)?.transform,
                 BakingStage.Discard when !LidOpen => binHandle,
                 BakingStage.Discard => tray.isSelected || tipping ? discardTarget : tray.transform,
                 BakingStage.BurnAid => tapOn ? waterTarget : waterAim,
@@ -968,8 +1023,7 @@ namespace Kitchen.Training
                 BakingStage.LoadOven or BakingStage.Baking => ("Time to bake",4,Pic.Oven,false),
                 BakingStage.BurntStop => ("Burnt cookies!",4,Pic.Warning,true),
                 BakingStage.TakeBurnt => ("Hot tray!",5,Pic.Mitt,true),
-                BakingStage.CoolBurnt => ("Let it cool",5,Pic.Clock,false),
-                BakingStage.Discard => ("Empty the tray",5,Pic.Bin,false),
+                BakingStage.Discard => ("Empty the hot tray",5,Pic.Bin,true),
                 BakingStage.BurnAid or BakingStage.AidQuestion => (practicing?"First aid practice":"Ouch! A burn!",5,Pic.Heart,true),
                 BakingStage.TakeGood => ("Cookies are ready!",5,Pic.Tray,false),
                 BakingStage.CoolGood => ("Let it cool",5,Pic.Clock,false),
@@ -980,6 +1034,8 @@ namespace Kitchen.Training
             {
                 if(stage==BakingStage.Connect) tip=wetMask!=0?"Use a dry hand. Tissues are left of the sink.":"Use a dry hand.";
                 if(stage==BakingStage.BurnAid && tapOn) tip="Real first aid: 20 minutes. Ask an adult for help.";
+                if(stage==BakingStage.Forming && (protectedHands[0] || protectedHands[1]))
+                    tip=trayHand ? "Squeeze and release Grip to set the tray down." : "Grip the other hand's mitt to take it off.";
                 if(stage==BakingStage.LoadOven) tip="Butter cookies   /   170 °C   /   12 min";
             }
             panel.Task(title,step,art,Instruction(),tip,alert,practicing?0:Badges,stage==BakingStage.Ingredients?ingredients:-1);
@@ -1009,10 +1065,8 @@ namespace Kitchen.Training
             BakingStage.LoadOven => "Close the middle oven door and press START on the oven.",
             BakingStage.Baking => $"Baking (accelerated)  {Mathf.CeilToInt(Mathf.Max(0, bakingSeconds - bakeElapsed))} seconds.",
             BakingStage.BurntStop => "The cookies burnt! Press STOP on the oven.",
-            BakingStage.TakeBurnt when tray.isSelected => "Put the tray on the cooling rack.",
             BakingStage.TakeBurnt when BothMitts => door.Angle<30f?"Stand to the side. Open the oven.":"Reach inside and take the tray.",
             BakingStage.TakeBurnt => "Put on both mitts. Open the door from the side.",
-            BakingStage.CoolBurnt => $"Keep the burned tray on the rack until cool. {Mathf.CeilToInt(Mathf.Max(0, coolingSeconds - coolElapsed))} s.",
             BakingStage.Discard => DiscardInstruction(),
             BakingStage.BurnAid => AidInstruction(),
             BakingStage.AidQuestion => aidAnswerCorrect ? "Correct. Turn off the tap to finish the first-aid exercise." :

@@ -200,10 +200,10 @@ namespace Kitchen.Training
 
         private void UpdateDiscard(float dt)
         {
-            if (!burnt || hot || heating) return;
+            if (!burnt || heating) return;
             if (!tipping)
             {
-                if (!tray.isSelected || !LidOpen || !Tilted(tray.transform) || !OverMouth()) return;
+                if (!tray.isSelected || (hot && !BothMitts) || !LidOpen || !Tilted(tray.transform) || !OverMouth()) return;
                 tipping=true;
                 for(int i=0;i<cookies.Length;i++)
                 {
@@ -266,8 +266,8 @@ namespace Kitchen.Training
             trayWasHeld=tray.isSelected;
             if (!trayWasHeld) Undock(tray);
             c3=true;
-            burnt=false;
-            ReturnMitts();
+            burnt=hot=false;
+            pourTime=0;
             BeginSheet();
             PlayTone();
         }
@@ -275,8 +275,9 @@ namespace Kitchen.Training
         private string DiscardInstruction()
         {
             if (tipping) return "Let the burned cookies fall into the open bin.";
-            if (!LidOpen) return "Open the bin next to the sink. Reach out and grip the lid.";
-            if (!tray.isSelected) return "Grip the cooled tray. Carry it over the open bin by the sink.";
+            if (!BothMitts) return "Put both mitts on before picking up the hot tray.";
+            if (!LidOpen) return "Grip the bin lid by the sink with your free hand.";
+            if (!tray.isSelected) return "Pick up the hot tray with your mitts. Take it to the bin.";
             return OverMouth() ? "Tilt the tray to pour the cookies into the bin." : "Hold the edge of the tray above the open bin.";
         }
     }
