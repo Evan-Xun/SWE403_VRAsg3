@@ -229,7 +229,7 @@ namespace Kitchen.Training
             warnButton = Button("Warn others", OnBoard(board,42,-.17f,.11f), 42, ()=>round.TryAction(Act.WarnOthers));
             waterButton = Button("Use water", OnBoard(board,42,0,.11f), 42, ()=>{if(round.Fire)round.TryAction(Act.SplashWater);});
             moveButton = Button("Move wok", OnBoard(board,42,.17f,.11f), 42, ()=>{if(round.Fire)round.TryAction(Act.MoveWok);});
-            callButton = Button("Simulate 999", new Vector3(.65f,1.15f,-6.1f), 180, ()=>{if(Camera.main)round.CallFrom(transform.InverseTransformPoint(Camera.main.transform.position));});
+            callButton = Button("Simulate 999", new Vector3(.65f,1.15f,-6.1f), 180, ReportFire);
 
             AddUtensil(interior.transform,"SoupLadle",true);
             AddUtensil(interior.transform,"ServingTongs");
@@ -243,6 +243,34 @@ namespace Kitchen.Training
             cue=Spawn("Guide marker",prep);
         }
         const float WokFood = .05f;
+
+        // The plaza opens its "leave the kitchen?" menu at the doorway, from about 3.43 m to 4 m in front
+        // of the room centre. During the drill, step past that strip to the phone outside.
+        const float DoorLine = -3.2f;
+        static readonly Vector3 PhoneSpot = new(.65f,-.067f,-6.9f), StoveSpot = new(0,0,.35f);
+        PlazaLocomotion mover;
+
+        void MovePlayer(Vector3 spot)
+        {
+            if(!mover) mover = FindFirstObjectByType<PlazaLocomotion>();
+            if(mover) mover.PlaceAt(transform.TransformPoint(spot), transform.rotation);
+        }
+
+        void LeaveThroughDoor()
+        {
+            if(round.Step != 6 || !round.Warned || !Camera.main) return;
+            var at = transform.InverseTransformPoint(Camera.main.transform.position);
+            if(at.z > DoorLine || at.z < -5.5f || Mathf.Abs(at.x) > 1.1f) return;
+            ReleaseTool();
+            MovePlayer(PhoneSpot);
+        }
+
+        void ReportFire()
+        {
+            if(!Camera.main || !round.CallFrom(transform.InverseTransformPoint(Camera.main.transform.position))) return;
+            // The fire is out. Return to the range, or the plaza treats the player as having left.
+            MovePlayer(StoveSpot);
+        }
         GameObject burntRice, warnButton, waterButton, moveButton, callButton, riceContents, vegetableContents;
         int refillCount;
         bool warningActive;
@@ -253,7 +281,7 @@ namespace Kitchen.Training
         {
             var exit = new GameObject("Front exit");
             exit.transform.SetParent(transform, false);
-            exit.transform.localPosition = new Vector3(0,1.2f,-5.55f);
+            exit.transform.localPosition = new Vector3(0,1.4f,-3.4f);
             flame = new GameObject("Oil fire");
             flame.transform.SetParent(transform,false);
             flame.transform.localPosition = firePan + Vector3.up * .11f;
@@ -322,6 +350,7 @@ namespace Kitchen.Training
 #if UNITY_EDITOR
             HandleMouse();
 #endif
+            LeaveThroughDoor();
             if(Camera.main) round.CheckExit(transform.InverseTransformPoint(Camera.main.transform.position));
             UpdateDrill();
             warnButton.SetActive(round.Step == 6 && !round.Warned);

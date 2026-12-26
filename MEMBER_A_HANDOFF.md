@@ -11,7 +11,7 @@ The room is one prefab: `Assets/_Kitchen/Training/Resources/ChineseKit/Chinese K
 ## Demonstration
 1. Pick up the egg and hold it over the blue-and-white bowl. Bring the whisk to the bowl. Lift the rice and vegetables in turn.
 2. Select Heat ON. Hold the oil bottle near the wok and tilt it. The left pan then catches fire and starts the scripted drill.
-3. Select Warn others. Leave through the front door and select Simulate 999 on the red phone stand. This is an in-app simulation. Walk back to the range to continue.
+3. Select Warn others. Walk to the front door. The player moves to the red phone stand outside. Select Simulate 999 there. This is an in-app simulation. The player then returns to the range with the fire out. Continue from step 4.
 4. Bring the egg bowl, rice and vegetables to the wok. Move the spatula left, right, left, right, left. Bring seasoning to the wok and switch off the heat.
 5. Bring the empty plate to the wok and take the filled plate to the service counter. Read the result. Retry restarts the round. Next moves to the next entrance.
 6. For the conditional checks, pause before adding egg after the drill, or pause during stirring. After the warning switch off the heat and wait four seconds before selecting Reset pan. A burnt batch restarts preparation. The staged alarm only plays once per round.
