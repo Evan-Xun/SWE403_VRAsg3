@@ -1,10 +1,17 @@
 # Member A · Chinese kitchen
 Open Restaurant.unity and enter the Chinese restaurant. The plaza owns the XR player. Chinese.unity is loaded additively. Do not add a second active player.
 
+## Interior and props
+The room is one prefab: `Assets/_Kitchen/Training/Resources/ChineseKit/Chinese Kitchen Interior.prefab`. Restaurant.unity holds an instance of it under `Chinese Kitchen Training`. Move or edit objects in the prefab. ChineseStation spawns the tools, ingredients, buttons and flames from the other prefabs in the same folder.
+- Left counter: egg, whisk, bowl, rice, vegetables. Back: range, with oil and salt on the right. Right counter: plate and service tray.
+- Gas controls stand to the right of the range. The pan-fire board next to them appears only during the drill. The drill fire is on the left pan.
+- Every material uses URP Lit or Unlit. Do not call GameObject.CreatePrimitive for visible objects: its default material can turn pink in a player build.
+- Keep the counter positions in ChineseStation and in the prefab in step if either moves.
+
 ## Demonstration
-1. Pick up the egg and touch the yellow bowl. Bring the whisk to the bowl. Lift the rice and vegetables in turn.
-2. Select Heat ON. Hold the oil bottle near the wok and tilt it. The second burner starts the scripted drill.
-3. Move to the exit or select Safe exit. Select Warn / evacuate. Move beyond the doorway and select Simulate 999. This is an in-app simulation. The player relocates to the reset workstation.
+1. Pick up the egg and hold it over the blue-and-white bowl. Bring the whisk to the bowl. Lift the rice and vegetables in turn.
+2. Select Heat ON. Hold the oil bottle near the wok and tilt it. The left pan then catches fire and starts the scripted drill.
+3. Select Warn others. Leave through the front door and select Simulate 999 on the red phone stand. This is an in-app simulation. Walk back to the range to continue.
 4. Bring the egg bowl, rice and vegetables to the wok. Move the spatula left, right, left, right, left. Bring seasoning to the wok and switch off the heat.
 5. Bring the empty plate to the wok and take the filled plate to the service counter. Read the result. Retry restarts the round. Next moves to the next entrance.
 6. For the conditional checks, pause before adding egg after the drill, or pause during stirring. After the warning switch off the heat and wait four seconds before selecting Reset pan. A burnt batch restarts preparation. The staged alarm only plays once per round.

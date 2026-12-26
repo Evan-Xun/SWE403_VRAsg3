@@ -1,0 +1,9 @@
+Chinese kitchen model credits
+
+Wok, bamboo steamer, colander, lidded pan, ladle, tongs, turner, whisk and
+board rack by Free Game 3D Assets
+https://3d.freegameui.net/en/models/scene/kitchen
+CC0 1.0 Universal
+https://creativecommons.org/publicdomain/zero/1.0/
+
+All other meshes, textures, labels and signs in this folder were made for this project.
