@@ -14,7 +14,9 @@ namespace Kitchen.Training
         private readonly Transform[] strips = new Transform[12];
         private TextMesh aidSign;
         private float careTime;
-        private Vector3 Basin => washZone.position + room.up * .19f;
+        private Vector3 Outlet => washZone.TransformPoint(0f, .240f, .060f);
+        private Vector3 Basin => Outlet - room.up * .14f;
+        private bool TapOn => Mathf.Abs(faucet.Angle) >= 10f;
 
         private void PrepareKnives()
         {

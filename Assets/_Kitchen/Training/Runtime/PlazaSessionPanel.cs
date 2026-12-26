@@ -12,8 +12,6 @@ namespace Kitchen.Training
         private float trackedTime, waitingTime;
         private RectTransform welcome, toolbar, dialog;
         private Text title, message;
-        private Button gasButton;
-        private bool pendingDrill;
         private Button continueButton, pauseButton, exitButton, cancelButton, confirmButton;
 
         internal void Initialize(PlazaLevelRouter levelRouter, Camera camera)
@@ -149,36 +147,31 @@ namespace Kitchen.Training
             continueButton=Option("Keep cooking",-218,-130,205,router.Resume,true);
             pauseButton=Option("Stay here",0,-130,205,router.Pause);
             exitButton=Option("Leave",218,-130,205,router.RequestExit);
-            gasButton=Option("Gas safety practice",0,-46,313,RequestDrill);
             retry=Option("Start over",0,-130,205,()=>{pendingRetry=true;Refresh(router.Screen);});
             cancelButton=Option("Go back",-129,-122,239,Cancel,true);
             confirmButton=Option("Leave",129,-122,239,Confirm);
         }
 
-        private void RequestDrill(){pendingDrill=true;Refresh(router.Screen);}
         private void Cancel()
         {
-            if(!pendingRetry && !pendingDrill){router.CancelExit();return;}
-            pendingRetry=pendingDrill=false;
+            if(!pendingRetry){router.CancelExit();return;}
+            pendingRetry=false;
             Refresh(router.Screen);
         }
         private void Confirm()
         {
             if(pendingRetry){pendingRetry=false;router.Resume();router.RetryCurrent();return;}
-            if(pendingDrill){pendingDrill=false;router.StartWesternGasDrill();return;}
             router.ReturnToPlaza();
         }
         private void Refresh(PlazaScreen screen)
         {
             bool doorway=screen==PlazaScreen.Doorway;
-            if(screen!=PlazaScreen.Paused) pendingRetry=pendingDrill=false;
-            bool confirm=screen==PlazaScreen.ConfirmExit || pendingDrill || pendingRetry;
+            if(screen!=PlazaScreen.Paused) pendingRetry=false;
+            bool confirm=screen==PlazaScreen.ConfirmExit || pendingRetry;
             bool paused=screen==PlazaScreen.Paused && !confirm;
-            bool offer=paused && router.ActiveLevelId==2 && !router.IsWesternGasDrill;
             welcome.gameObject.SetActive(screen==PlazaScreen.Welcome);
             toolbar.gameObject.SetActive(screen==PlazaScreen.Exploring && router.ActiveLevelId!=0);
             dialog.gameObject.SetActive(doorway||paused||confirm);
-            gasButton.gameObject.SetActive(offer);
             retry.gameObject.SetActive(paused);
             continueButton.gameObject.SetActive(doorway||paused);
             pauseButton.gameObject.SetActive(doorway);
@@ -186,12 +179,12 @@ namespace Kitchen.Training
             cancelButton.gameObject.SetActive(confirm);
             confirmButton.gameObject.SetActive(confirm);
             dialogArt.Icon=confirm?Pic.Warning:Pic.Chef;
-            title.text=pendingRetry?"Start over?":pendingDrill?"Try the gas drill?":confirm?"Leave this kitchen?":
+            title.text=pendingRetry?"Start over?":confirm?"Leave this kitchen?":
                 doorway?"Come back, chef!":"Time for a break";
             message.text=confirm?"You will lose this round's progress and score.":
                 doorway?"Go back to your dish or take a break.":"Your dish is waiting for you.";
             continueButton.GetComponentInChildren<Text>(true).text=doorway?"Go back":"Continue";
-            confirmButton.GetComponentInChildren<Text>(true).text=pendingRetry?"Start over":pendingDrill?"Start drill":"Go to plaza";
+            confirmButton.GetComponentInChildren<Text>(true).text=pendingRetry?"Start over":"Go to plaza";
             LateUpdate();
         }
     }

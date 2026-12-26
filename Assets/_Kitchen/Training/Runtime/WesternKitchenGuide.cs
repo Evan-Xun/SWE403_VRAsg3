@@ -16,11 +16,13 @@ namespace Kitchen.Training
         private TextMesh thermometer;
         private TrainingRoundPanel roundPanel;
         private TextMesh rawTrace, toolTrace, saladTrace;
-        private TextMesh wasteMarker, washMarker;
+        private TextMesh wasteMarker;
         private LineRenderer rawOutline, toolOutline, saladOutline;
-        private GameObject cursor;
+        private KitchenArrow pointer;
+        private Transform pointerOwner;
+        private Vector3 pointerPoint, pointerOffset;
+        private bool compactPointer;
         private bool answering;
-        private Color cursorColor;
         private string notice;
         private float noticeUntil;
         private int feedbackVersion;
@@ -33,9 +35,9 @@ namespace Kitchen.Training
 
         private void BuildGuide()
         {
-            cursor = Shape(transform, PrimitiveType.Sphere, Vector3.zero, Vector3.one * .050f, Cream);
-            cursor.name = "Current station marker";
-            thermometer = Label("Temperature", new Vector3(1.28f, 1.14f, 3.33f), .019f);
+            pointer = new KitchenArrow(transform, room, Camera.main, new Color32(54,139,255,255));
+            pointer.UseWallSections("Mist blue wall");
+            thermometer = Label("Temperature", new Vector3(1.275f, .984f, 3.366f), .0038f);
             if (Camera.main)
             {
                 roundPanel = gameObject.AddComponent<TrainingRoundPanel>();
@@ -52,13 +54,8 @@ namespace Kitchen.Training
             HideTraces();
 
             wasteMarker = Label("Food waste", Vector3.zero, .015f);
-            washMarker = Label("Tool wash tray", Vector3.zero, .015f);
             wasteMarker.transform.position = Waste + room.up * .25f;
-            washMarker.transform.position = WashTray + room.up * .17f;
             wasteMarker.text = "FOOD WASTE";
-            washMarker.text = "TOOLS TO SANITIZE";
-            Shape(transform, PrimitiveType.Cube, room.InverseTransformPoint(WashTray - room.up * .055f),
-                new Vector3(.22f, .025f, .18f), Navy);
             Shape(transform, PrimitiveType.Cylinder, room.InverseTransformPoint(Waste - room.up * .065f),
                 new Vector3(.18f, .026f, .18f), Navy);
 
@@ -92,10 +89,9 @@ namespace Kitchen.Training
 
             var head = Camera.main;
             bool showTrainingGuide = !round.DecisionPending && !round.Completed;
-            SetActive(cursor, showTrainingGuide);
+            if (!showTrainingGuide) pointer.Hide();
             SetActive(thermometer.gameObject, showTrainingGuide);
             SetActive(wasteMarker.gameObject, !round.DecisionPending);
-            SetActive(washMarker.gameObject, !round.DecisionPending);
             if (!showTrainingGuide)
             {
                 HideTraces();
@@ -140,18 +136,14 @@ namespace Kitchen.Training
 
             UpdateTraces(head);
             bool recovery = round.Recovery != WesternRecovery.None;
-            thermometer.text = round.Reading is int reading ? reading + " °C   /   74 °C" :
-                round.Heat ? "BURNER ON" : "BURNER OFF";
-            Face(thermometer.transform, head);
+            thermometer.text = round.Reading is int reading ? reading + " °C" : "";
 
             var (target, instruction, alert) = CurrentInstruction();
-            var tint = alert ? Pollution : Cream;
-            if (cursorColor != tint)
-            {
-                cursorColor = tint;
-                Tint(cursor.GetComponent<Renderer>(), tint);
-            }
-            cursor.transform.position = target + room.up * (.10f + Mathf.Sin(Time.time * 4f) * .015f);
+            pointerPoint = target;
+            pointerOwner = PointerOwner(target);
+            pointerOffset = pointerOwner ? target-pointerOwner.position : Vector3.zero;
+            compactPointer = target==burner.transform.position || target==faucet.transform.position ||
+                target==leftDoor.GetAttachTransform(null).position || target==rightDoor.GetAttachTransform(null).position;
             if (!roundPanel) return;
             bool injury=round.FirstAid!=WesternFirstAid.None;
             int phase=(int)round.Step switch { <=2=>1, <=4=>2, <=7=>3, <=9=>4, <=11=>5, _=>6 };
@@ -160,7 +152,7 @@ namespace Kitchen.Training
                 WesternStep.Wash=>Pic.Wash, WesternStep.Plate or WesternStep.Serve=>Pic.Tray,
                 WesternStep.Bowl or WesternStep.Toss or WesternStep.Prep=>Pic.Salad, _=>Pic.Pan };
             if(alert) icon=injury?Pic.Bandage:target==Waste?Pic.Bin:
-                target==WashTray || target==Basin || target==WashTarget?Pic.Wash:Pic.Warning;
+                target==toolWashPoint || target==Basin || target==WashTarget?Pic.Wash:Pic.Warning;
             int earned=(round.SaladCut?1:0)|(round.Verified?2:0)|(round.HandsClean && round.Verified?4:0)|(round.SaladTossed?8:0);
             roundPanel.Task(injury?"First aid":recovery?"Keep food clean":alert?"Watch out!":"Chicken & salad",
                 phase,icon,instruction,Time.unscaledTime<noticeUntil?notice:"",alert,earned);
@@ -202,15 +194,15 @@ namespace Kitchen.Training
                 case WesternRecovery.Discard:
                     return (Waste, "Grab the purple-marked salad and release it at Food Waste.", true);
                 case WesternRecovery.Isolate:
-                    return (WashTray, "Release the contaminated tongs in the wash tray.", true);
+                    return (toolWashPoint, "Put the dirty tongs by the sink under the blue arrow. Let go.", true);
                 case WesternRecovery.FirstWash:
                     return (WashTarget, "Open the faucet and hold an empty hand under it.", true);
                 case WesternRecovery.Counter:
                     return (CutPoint, "Move an empty hand back and forth over the board to wipe it.", true);
                 case WesternRecovery.Sanitize:
-                    return washTray.Contains(round.SourceTool)
-                        ? (WashTray, "Hold an empty hand over the cleaning tray to sanitize the tool.", true)
-                        : (WashTray, "Return the marked tool to the cleaning tray.", true);
+                    return isolatedTools.Contains(round.SourceTool)
+                        ? (toolWashPoint, "Hold an empty hand above the tool by the sink to sanitize it.", true)
+                        : (toolWashPoint, "Put the marked tool back under the blue arrow by the sink.", true);
                 case WesternRecovery.FinalWash:
                     return (WashTarget, "Run water over your hand again before collecting fresh vegetables.", true);
             }
@@ -221,9 +213,9 @@ namespace Kitchen.Training
             {
                 if (!round.HasFallen(entry.Key) && (entry.Key == WesternItem.RawTongs || !round.IsContaminated(entry.Key)))
                     continue;
-                return washTray.Contains(entry.Key)
-                    ? (WashTray, "Hold an empty hand over the cleaning tray to sanitize the tool.", true)
-                    : (WashTray, "Put the unsafe " + ItemName(entry.Key) + " in the tool wash tray.", true);
+                return isolatedTools.Contains(entry.Key)
+                    ? (toolWashPoint, "Hold an empty hand above the tool by the sink to sanitize it.", true)
+                    : (toolWashPoint, "Put the unsafe " + ItemName(entry.Key) + " by the sink under the blue arrow. Let go.", true);
             }
 
             switch (round.Step)
@@ -234,20 +226,30 @@ namespace Kitchen.Training
                     {
                         var door = food == chicken ? leftDoor : rightDoor;
                         return (door.GetAttachTransform(null).position,
-                            food == chicken ? "Open the refrigerator door to get the raw chicken." : "Open the other refrigerator door to get the vegetables.", false);
+                            food == chicken ? "Open the refrigerator door to get the raw chicken." : "Open the other fridge door for the lettuce.", false);
                     }
                     if (!food.Grab.isSelected)
-                        return (food.Transform.position, food == chicken ? "Pick up the raw chicken from the refrigerator." : "Pick up the vegetables.", false);
+                        return (food.Transform.position, food == chicken ? "Pick up the raw chicken from the refrigerator." : "Pick up the whole lettuce.", false);
                     return food == chicken ? (rawZone.position, "Release the chicken at the RAW POULTRY tray.", false)
-                        : (CutPoint, "Release the vegetables on the salad cutting board.", false);
+                        : (CutPoint, "Put the lettuce on the wooden cutting board.", false);
                 case WesternStep.Cut:
-                    return (CutPoint,
-                        $"Chop veggies with the GREEN knife.\n{round.VegetableStrokes}/{WesternRound.VegetableStrokesRequired} cuts",
-                        false);
+                    if (salad.Where!=Location.Prep)
+                        return (CutPoint, "Put the lettuce back on the cutting board.", false);
+                    if (boardGrab.isSelected)
+                        return (CutPoint, "Let go of the board before cutting.", false);
+                    return (salad.Transform.position,
+                        $"Lift the GREEN knife and cut the lettuce.\n{round.VegetableStrokes} of {WesternRound.VegetableStrokesRequired} cuts", false);
                 case WesternStep.Bowl:
-                    return (BowlPoint, "Lift the cut vegetables and release them in the salad bowl.", false);
+                    if (salad.Where!=Location.Prep)
+                        return (CutPoint, "Put the lettuce back on the cutting board.", false);
+                    if (lettuce.Pouring) return (BowlPoint, "The lettuce is sliding into the bowl!", false);
+                    if (!boardGrab.isSelected)
+                        return (CutPoint, "Put the knife down. Pick up the cutting board.", false);
+                    return (BowlPoint, "Hold the board over the bowl. Tilt one edge down into it.", false);
                 case WesternStep.Season:
-                    return (chicken.Transform.position, "Hold the seasoning over the raw chicken and tilt it.", false);
+                    return shaker.isSelected
+                        ? (chicken.Transform.position, "Tip the lid DOWN over the chicken. Sprinkle until you see red specks.", false)
+                        : (shaker.transform.position, "Pick up the red spice jar next to the chicken.", false);
                 case WesternStep.Pan:
                     if (!PanReady) return (panZone.position, "Place the empty frying pan on burner 1 and release Grip.", false);
                     if (!round.Heat) return (burner.transform.position, "Turn on burner 1 with the dial.", false);
@@ -255,7 +257,7 @@ namespace Kitchen.Training
                         return (PanFoodPoint, "Over the pan, let go of the trigger. Keep holding Grip.", false);
                     var rawGrip = tools[WesternItem.RawTongs].Grab;
                     return rawGrip.isSelected
-                        ? (chicken.Transform.position, "Touch the chicken with the tongs. Hold the trigger to lift it.", false)
+                        ? (chicken.Transform.position, "Put the tips on the chicken. Squeeze and hold the trigger to carry it.", false)
                         : (rawGrip.transform.position, "Heat is on! Grip the tongs by the raw chicken.", false);
                 case WesternStep.Sear:
                 case WesternStep.Cook:
@@ -288,14 +290,48 @@ namespace Kitchen.Training
                 case WesternStep.Plate:
                     if (chicken.Where == Location.HeldByTongs || salad.Where == Location.HeldByTongs)
                         return (tools[WesternItem.Plate].Grab.transform.position, "Release the trigger above the clean plate.", false);
-                    return !round.ChickenPlated ? (PanFoodPoint, "Pick up the cooked chicken with the clean tongs.", false)
-                        : (salad.Transform.position, "Pick up the clean salad with the clean tongs.", false);
+                    var cleanGrip = tools[WesternItem.CleanTongs].Grab;
+                    if (!cleanGrip.isSelected) return (cleanGrip.transform.position, "Pick up the clean tongs.", false);
+                    return !round.ChickenPlated ? (chicken.Transform.position, "Hold the trigger to carry the cooked chicken to your plate.", false)
+                        : (salad.Transform.position, "Hold the trigger to carry the salad to your plate.", false);
                 default:
                     return (passZone.position, "Carry the full plate to the service pass and release it.", false);
             }
         }
 
-        private Vector3 WashTarget => Mathf.Abs(faucet.Angle) < 10f
+        private Transform PointerOwner(Vector3 at)
+        {
+            if (at==shaker.transform.position) return shaker.transform;
+            if (at==chicken.Transform.position) return chicken.Transform;
+            if (at==salad.Transform.position) return salad.Transform;
+            if (at==BowlPoint) return saladBowl;
+            if (at==CutPoint && round.Step==WesternStep.Bowl && salad.Where==Location.Prep && !round.UnsafeFood) return salad.Transform;
+            if (at==CutPoint) return saladBoard;
+            if (at==PanFoodPoint) return pan.transform;
+            if (at==spatula.transform.position) return spatula.transform;
+            if (at==burner.transform.position) return burner.transform;
+            if (at==faucet.transform.position) return faucet.transform;
+            foreach (var entry in tools)
+                if (at==entry.Value.Grab.transform.position) return entry.Value.Grab.transform;
+            if (at==leftDoor.GetAttachTransform(null).position) return leftDoor.GetAttachTransform(null);
+            if (at==rightDoor.GetAttachTransform(null).position) return rightDoor.GetAttachTransform(null);
+            return null; // Placement markers are fixed world points, not the entire appliance.
+        }
+
+        private void LateUpdate()
+        {
+            if (pointer == null) return;
+            if (!started || !level || !level.Router || level.Router.IsGameplayBlocked || round.DecisionPending || round.Completed)
+            {
+                pointer.Hide();
+                return;
+            }
+            if (chicken.Carrier && chicken.Where == Location.HeldByTongs) FollowTongs(chicken);
+            Vector3 at = pointerOwner ? pointerOwner.position + pointerOffset : pointerPoint;
+            pointer.PointAt(at, pointerOwner, compactPointer);
+        }
+
+        private Vector3 WashTarget => !TapOn
             ? faucet.transform.position : Basin;
 
         private void UpdateTraces(Camera head)

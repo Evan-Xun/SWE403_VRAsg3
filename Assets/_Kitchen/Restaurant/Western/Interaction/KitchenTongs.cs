@@ -15,13 +15,14 @@ namespace Kitchen.Western
         [SerializeField] private Vector3 closedOffset;
 
         private XRGrabInteractable grab;
+        private Transform pinchPoint;
         private Vector3 openPosition;
         private Quaternion openRotation;
         private float progress;
         private bool closing;
 
         public bool IsClosing => closing;
-        internal Vector3 TipPosition => jawPivot ? jawPivot.position : transform.position;
+        internal Vector3 TipPosition => pinchPoint ? pinchPoint.position : transform.TransformPoint(0, .020f, .123f);
 
         public void Configure(Transform pivot, Vector3 rotationAxis, float angle, Vector3 travel)
         {
@@ -34,6 +35,7 @@ namespace Kitchen.Western
         private void Awake()
         {
             grab = GetComponent<XRGrabInteractable>();
+            pinchPoint = transform.Find("Food Pinch Point");
             openPosition = jawPivot.localPosition;
             openRotation = jawPivot.localRotation;
         }

@@ -14,7 +14,9 @@ namespace Kitchen.Training
         TextMesh prompt,shadow;
         string transient;
         readonly string[] instructions={"Crack the egg into the bowl","Whisk inside the bowl","Pick up the rice","Prepare the vegetables","Turn on the burner","Tilt the oil over the wok","Warn others and leave","Use the outdoor phone","Pour in the beaten egg","Add the rice","Add the vegetables","Stir left","Stir right","Stir left","Stir right","Finish the last stroke","Add seasoning","Turn off the burner","Bring the plate to the wok","Place the dish on the counter"};
-        GameObject cue; float whiskTravel; Vector3 lastWhisk; bool whiskInside;
+        KitchenArrow cue;
+        Transform guideTarget;
+        float whiskTravel; Vector3 lastWhisk; bool whiskInside;
         GameObject flame, food;
         AudioSource alarm;
         GameObject plated, eggMix, smoke;
@@ -195,6 +197,34 @@ namespace Kitchen.Training
         KitchenLevel owner;
         bool resultsShown;
 
+        void LateUpdate()
+        {
+            if (cue == null) return;
+            if (!owner || !owner.Router || owner.Router.IsGameplayBlocked || round.Complete ||
+                !guideTarget || !guideTarget.gameObject.activeInHierarchy)
+            {
+                cue.Hide();
+                prompt.gameObject.SetActive(false);
+                shadow.gameObject.SetActive(false);
+                return;
+            }
+            cue.PointAt(guideTarget.position, guideTarget, desktopButtons.ContainsKey(guideTarget.gameObject));
+            prompt.gameObject.SetActive(cue.Visible);
+            shadow.gameObject.SetActive(cue.Visible);
+            if (!cue.Visible) return;
+            prompt.transform.position = cue.Top + Vector3.up*.078f;
+            var eye = Camera.main;
+            if (eye)
+            {
+                var direction = prompt.transform.position-eye.transform.position;
+                if (direction.sqrMagnitude>.0001f) prompt.transform.rotation=Quaternion.LookRotation(direction,Vector3.up);
+            }
+            shadow.transform.SetPositionAndRotation(prompt.transform.position+
+                prompt.transform.TransformVector(new Vector3(.0018f,-.002f,.0012f)),prompt.transform.rotation);
+        }
+
+        void OnDestroy() => cue?.Dispose();
+
         void OnDisable(){
             ReleaseTool();
             foreach(var original in originals) if(original) original.SetActive(true);
@@ -336,7 +366,8 @@ namespace Kitchen.Training
 
             prompt=Label("",Vector3.zero,.020f);prompt.color=new Color(1,.95f,.81f);prompt.fontStyle=FontStyle.Bold;
             shadow=Label("",Vector3.zero,.020f);shadow.fontStyle=FontStyle.Bold;shadow.color=new Color(.17f,.10f,.055f);
-            cue=Decor("Next target marker",PrimitiveType.Sphere,prep,Vector3.one*.038f,Color.yellow);
+            cue = new KitchenArrow(transform, owner.transform, Camera.main, new Color32(255,119,17,255));
+            cue.IgnoreLabels(prompt,shadow);
         }
         GameObject burntRice, warnButton, callButton;
         readonly List<GameObject> ricePieces = new();
@@ -411,10 +442,10 @@ namespace Kitchen.Training
             }
         }
 
-        void Feedback(string msg){if(msg.StartsWith("Review:")){transient="Follow the yellow dot and try again.";messageUntil=Time.time+2f;return;}transient=msg.StartsWith("Check")?"Try the highlighted step":msg;messageUntil=(msg.StartsWith("Check")||msg.StartsWith("Press")||msg.StartsWith("Switch off only"))?Time.time+1.4f:0;}
+        void Feedback(string msg){if(msg.StartsWith("Review:")){transient="Follow the orange arrow and try again.";messageUntil=Time.time+2f;return;}transient=msg.StartsWith("Check")?"Try the highlighted step":msg;messageUntil=(msg.StartsWith("Check")||msg.StartsWith("Press")||msg.StartsWith("Switch off only"))?Time.time+1.4f:0;}
         readonly int[] targetTool={0,1,3,4,-1,5,-1,-1,2,3,4,6,6,6,6,6,7,-1,8,8};
         void Update(){
-            if(!cue || !owner || !owner.Router)return;
+            if(cue == null || !owner || !owner.Router)return;
             panel.SetVisible(!owner.Router.IsGameplayBlocked);
             if(owner.Router.IsGameplayBlocked) { ReleaseTool(); return; }
 #if UNITY_EDITOR
@@ -439,23 +470,16 @@ namespace Kitchen.Training
             {
                 resultsShown=true;
                 panel.Finish(round.Results,31,round.Mistakes==0?"No mistakes!":$"Things to try again: {round.Mistakes}");
-                cue.SetActive(false);prompt.gameObject.SetActive(false);shadow.gameObject.SetActive(false);
+                cue.Hide();prompt.gameObject.SetActive(false);shadow.gameObject.SetActive(false);
             }
             int index=round.Complete?-1:targetTool[round.Step];
-            Transform guideTarget=index>=0?tools[index].obj.transform:null;
+            guideTarget=index>=0?tools[index].obj.transform:null;
             if(round.Hazard || !guideTarget){
                 string key=round.Hazard?(round.Cooling?"Reset pan":"Heat OFF"):round.Complete?"Next":round.Step==4?"Heat ON":round.Step==6?(round.Warned?"Front exit":"Warn others"):round.Step==7?"Simulate 999":"Heat OFF";
                 guideTarget=transform.Find(key);
             }
-            if(guideTarget)cue.transform.position=guideTarget.position+Vector3.up*(.14f+.02f*Mathf.Sin(Time.time*4));
-            cue.transform.localScale=Vector3.one*.023f;
             prompt.text=round.Complete?"":instruction;
             shadow.text=prompt.text;
-            prompt.transform.position=cue.transform.position+Vector3.up*.083f;
-            var eye=Camera.main;
-            if(eye){var direction=prompt.transform.position-eye.transform.position;if(direction.sqrMagnitude>.0001f)prompt.transform.rotation=Quaternion.LookRotation(direction,Vector3.up);}
-            else prompt.transform.rotation=transform.rotation;
-            shadow.transform.SetPositionAndRotation(prompt.transform.position+prompt.transform.TransformVector(new Vector3(.0018f,-.002f,.0012f)),prompt.transform.rotation);
             foreach(string key in new[]{"Move wok","Use water"}){
                 bool show=round.Fire;
                 for(int i=0;i<transform.childCount;i++){var part=transform.GetChild(i);if(part.name==key && part.gameObject.activeSelf!=show)part.gameObject.SetActive(show);}

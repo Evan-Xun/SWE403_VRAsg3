@@ -19,7 +19,7 @@ namespace Kitchen.Training
         public const int SafeTemperature = 74;
         internal const WesternContaminationChoice CorrectResponse = WesternContaminationChoice.DiscardAndClean;
         internal const WesternQuizChoice CorrectQuiz = WesternQuizChoice.SanitizePlateAndTongs;
-        public const int VegetableStrokesRequired = 10;
+        public const int VegetableStrokesRequired = 3;
         public bool ChickenStaged { get; private set; }
         public bool SaladStaged { get; private set; }
         public bool SaladInBowl { get; private set; }
@@ -416,7 +416,7 @@ namespace Kitchen.Training
                 if (SaladPlated) contaminated.Add(WesternItem.Salad);
             }
             Say(IsFood(item) ? "WASTE · Dropped food clears in 2 seconds. No pickup needed."
-                             : "Dropped tool! Put it in the wash tray.");
+                             : "Dropped tool! Put it by the sink under the blue arrow.");
             return true;
         }
 

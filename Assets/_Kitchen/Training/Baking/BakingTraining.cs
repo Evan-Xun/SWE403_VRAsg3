@@ -71,8 +71,7 @@ namespace Kitchen.Training
         private bool trayWasHeld, bowlWasHeld;
         private MaterialPropertyBlock skinTint;
         private Renderer[] cookieRenderers;
-        private LineRenderer guide;
-        private Material guideMaterial;
+        private KitchenArrow guide;
 
         public BakingStage Stage => stage;
         public bool Active => active;
@@ -153,15 +152,8 @@ namespace Kitchen.Training
             panel.Initialize(head,3);
             router.ScreenChanged += OnScreenChanged;
             unsubscribe.Add(() => router.ScreenChanged -= OnScreenChanged);
-            var guideObject = new GameObject("Current action pointer");
-            guideObject.transform.SetParent(transform, false);
-            guide = guideObject.AddComponent<LineRenderer>();
-            guideMaterial = new Material(Shader.Find("Sprites/Default"));
-            guide.sharedMaterial = guideMaterial;
-            guide.useWorldSpace = true; guide.positionCount = 5; guide.startWidth = .020f; guide.endWidth = .020f;
-            guide.numCapVertices = 5; guide.numCornerVertices = 4;
-            guide.startColor = guide.endColor = new Color(1f, .76f, .16f);
-            guide.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            guide = new KitchenArrow(transform, transform, head, new Color(1f, .76f, .16f), false);
+            guide.SetCable(powerFrame, cord);
             feedbackAudio = gameObject.AddComponent<AudioSource>();
             feedbackAudio.playOnAwake = false; feedbackAudio.spatialBlend = 0;
             chime = AudioClip.Create("Training chime", 6480, 1, 24000, false);
@@ -182,8 +174,8 @@ namespace Kitchen.Training
             SetHandRed(0); ReturnMitts();
             ClearHandEffects();
             if (panel) Destroy(panel.gameObject);
-            if (guide) Destroy(guide.gameObject);
-            if (guideMaterial) Destroy(guideMaterial);
+            guide?.Dispose();
+            guide = null;
             if (feedbackAudio) { feedbackAudio.Stop(); Destroy(feedbackAudio); }
             if (chime) Destroy(chime);
             if (sizzle) Destroy(sizzle);
@@ -293,7 +285,7 @@ namespace Kitchen.Training
             ReturnAutoTray();
             trayWasHeld = false;
             bowlWasHeld = false;
-            if (guide) guide.enabled = false;
+            guide?.Hide();
         }
 
         private static XRDirectInteractor FindDirectHand(Transform space, string name)
@@ -812,7 +804,7 @@ namespace Kitchen.Training
 
         private void UpdateGuide()
         {
-            if (!guide) return;
+            if (guide == null) return;
             Transform target = stage switch
             {
                 BakingStage.HandWash => WashGuide(),
@@ -846,8 +838,7 @@ namespace Kitchen.Training
                 BakingStage.Deliver => tray.isSelected ? deliverySlot : tray.transform,
                 _ => null
             };
-            guide.enabled = target != null;
-            if (!target) return;
+            if (!target) { guide.Hide(); return; }
             DrawGuide(target);
         }
 
