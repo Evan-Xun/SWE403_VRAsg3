@@ -36,6 +36,16 @@ namespace Kitchen.Training
             if (Step != 7 || !Outside(local)) return false;
             return TryAction(Action.ReportOutside);
         }
+        /// <summary>The other way to finish the drill: the pan fire was put out with the extinguisher.</summary>
+        public bool PutOutFire()
+        {
+            if (!Fire) return false;
+            alarmHandled = true;
+            Step = 8;
+            idle = -12f; // Extra time to put the extinguisher down before the oil can overheat.
+            Feedback?.Invoke(Prompt);
+            return true;
+        }
         public bool Hazard => hotOil || burnt;
         public bool Cooling {get; private set;}
         public bool Fire => Step==6 || Step==7;
@@ -47,7 +57,7 @@ namespace Kitchen.Training
         public int Stars => Results.Stars;
         public event System.Action<int,int,int> Finished;
         public string Prompt => Complete ? "Training complete" : Hazard && !Cooling ? (burnt ? "Rice burnt! Turn off heat" : "Oil overheating! Turn off heat") : Cooling && Time.time < coolUntil ? "Wait for the pan to cool" : hotOil ? "Reset cooled wok" :
-            burnt ? "Discard the burnt batch" : Step==6 ? (Warned ? "Leave through the front door" : "Pan fire! Warn others") : Step==7 ? "At the outdoor phone, report the kitchen fire." : Recipe[Step].ToString();
+            burnt ? "Discard the burnt batch" : Step==6 ? (Warned ? "Use the extinguisher, or leave by the front door" : "Pan fire! Warn others or grab the extinguisher") : Step==7 ? "At the outdoor phone, report the kitchen fire." : Recipe[Step].ToString();
         private void OnEnable(){ Step=0; Warned=false; Refills=0; LastCorrection=null; Cooling=false; hotOil=burnt=alarmHandled=false; idle=0; Results = new TrainingRoundScore(); }
         private void Update(){
             if(Complete || hotOil || burnt || (Step!=8 && (Step<11 || Step>15))) return;
