@@ -8,9 +8,10 @@ namespace Kitchen.Training
 
     // Small, flat illustrations in a 100-unit square. The board shader takes vertex
     // colours directly, so this also works on the stereo foreground canvas.
+    [ExecuteAlways]
     internal sealed class KitchenArt : MaskableGraphic
     {
-        private Pic kind;
+        [SerializeField] private Pic kind;
         private VertexHelper mesh;
         private static readonly Color Ink = WarmTrainingUi.Ink, White = Color.white,
             Gold = Hex(0xffc44d), Orange = Hex(0xff8747), Red = Hex(0xeb5551), Teal = Hex(0x168579),

@@ -62,7 +62,6 @@ namespace Kitchen.Training
             controllers = locomotion.GetComponentsInChildren<PlazaControllerInput>(true);
             var ui = gameObject.AddComponent<PlazaSessionPanel>();
             ui.Initialize(this, head.GetComponent<Camera>());
-            KitchenRouteSign.BuildMap();
             gameObject.AddComponent<KitchenInvitation>().Initialize(this,head.GetComponent<Camera>());
             SetScreen(PlazaScreen.Welcome);
 #if UNITY_EDITOR
