@@ -134,10 +134,15 @@ namespace Kitchen.Training
             }
         }
 
-        // Replace the circular samples in the cutter and on the tray with the same extruded star.
+        // Each kitchen owns and disposes its shell mesh.
         private Mesh HalfShell()
         {
-            if(shellMesh) return shellMesh;
+            if (!shellMesh) shellMesh = CreateHalfShell();
+            return shellMesh;
+        }
+
+        internal static Mesh CreateHalfShell()
+        {
             const int slices=18, rings=7;
             var points=new Vector3[(rings+1)*slices];
             var triangles=new System.Collections.Generic.List<int>();
@@ -157,7 +162,7 @@ namespace Kitchen.Training
                         q,p+slices,p,q+slices,p+slices,q});
                 }
             }
-            shellMesh=new Mesh {name="Cracked shell",vertices=points,triangles=triangles.ToArray()};
+            var shellMesh=new Mesh {name="Cracked shell",vertices=points,triangles=triangles.ToArray()};
             shellMesh.RecalculateNormals();
             shellMesh.RecalculateBounds();
             return shellMesh;
