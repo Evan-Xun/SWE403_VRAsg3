@@ -14,9 +14,7 @@ namespace Kitchen.Training
         TextMesh prompt,shadow;
         string transient;
         readonly string[] instructions={"Crack the egg into the bowl","Whisk inside the bowl","Pick up the rice","Prepare the vegetables","Turn on the burner","Tilt the oil over the wok","Warn others and leave","Use the outdoor phone","Pour in the beaten egg","Add the rice","Add the vegetables","Stir left","Stir right","Stir left","Stir right","Finish the last stroke","Add seasoning","Turn off the burner","Bring the plate to the wok","Place the dish on the counter"};
-        KitchenArrow cue;
-        Transform guideTarget;
-        float whiskTravel; Vector3 lastWhisk; bool whiskInside;
+        GameObject cue; float whiskTravel; Vector3 lastWhisk; bool whiskInside;
         GameObject flame;
         readonly List<GameObject> wokStages = new();
         AudioSource alarm;
@@ -90,34 +88,6 @@ namespace Kitchen.Training
         TrainingRoundPanel panel;
         KitchenLevel owner;
         bool resultsShown;
-
-        void LateUpdate()
-        {
-            if (cue == null) return;
-            if (!owner || !owner.Router || owner.Router.IsGameplayBlocked || round.Complete ||
-                !guideTarget || !guideTarget.gameObject.activeInHierarchy)
-            {
-                cue.Hide();
-                prompt.gameObject.SetActive(false);
-                shadow.gameObject.SetActive(false);
-                return;
-            }
-            cue.PointAt(guideTarget.position, guideTarget, desktopButtons.ContainsKey(guideTarget.gameObject));
-            prompt.gameObject.SetActive(cue.Visible);
-            shadow.gameObject.SetActive(cue.Visible);
-            if (!cue.Visible) return;
-            prompt.transform.position = cue.Top + Vector3.up*.078f;
-            var eye = Camera.main;
-            if (eye)
-            {
-                var direction = prompt.transform.position-eye.transform.position;
-                if (direction.sqrMagnitude>.0001f) prompt.transform.rotation=Quaternion.LookRotation(direction,Vector3.up);
-            }
-            shadow.transform.SetPositionAndRotation(prompt.transform.position+
-                prompt.transform.TransformVector(new Vector3(.0018f,-.002f,.0012f)),prompt.transform.rotation);
-        }
-
-        void OnDestroy() => cue?.Dispose();
 
         void OnDisable(){
             ReleaseTool();
@@ -259,7 +229,8 @@ namespace Kitchen.Training
             warnButton = Button("Warn others", OnBoard(board,42,-.17f,.11f), 42, ()=>round.TryAction(Act.WarnOthers));
             waterButton = Button("Use water", OnBoard(board,42,0,.11f), 42, ()=>{if(round.Fire)round.TryAction(Act.SplashWater);});
             moveButton = Button("Move wok", OnBoard(board,42,.17f,.11f), 42, ()=>{if(round.Fire)round.TryAction(Act.MoveWok);});
-            callButton = Button("Simulate 999", new Vector3(.65f,1.15f,-6.1f), 180, ()=>{if(Camera.main)round.CallFrom(transform.InverseTransformPoint(Camera.main.transform.position));});
+            extinguisher = AddExtinguisher();
+            callButton = Button("Simulate 999", new Vector3(.65f,1.15f,-6.1f), 180, ReportFire);
 
             AddUtensil(interior.transform,"SoupLadle",true);
             AddUtensil(interior.transform,"ServingTongs");
@@ -270,10 +241,228 @@ namespace Kitchen.Training
 
             prompt=Label("",Vector3.zero,.020f);prompt.color=new Color(1,.95f,.81f);prompt.fontStyle=FontStyle.Bold;
             shadow=Label("",Vector3.zero,.020f);shadow.fontStyle=FontStyle.Bold;shadow.color=new Color(.17f,.10f,.055f);
-            cue = new KitchenArrow(transform, owner.transform, Camera.main, new Color32(255,119,17,255));
-            cue.IgnoreLabels(prompt,shadow);
+            BuildArrow();
         }
         const float WokFood = .05f;
+
+        // ---- Guide arrow. Same shape, size and movement as the bakery's pointer, in red.
+        const float Shaft = .18f, Wing = .058f, Travel = .066f, ControlSize = .48f;
+        static readonly string[] StackedControls = { "Heat ON", "Heat OFF", "Reset pan" };
+        LineRenderer arrow, arrowEdge;
+
+        void BuildArrow()
+        {
+            cue = new GameObject("Guide arrow");
+            cue.transform.SetParent(transform, false);
+            arrowEdge = ArrowLine("Pale edge", "GuideEdge");
+            arrow = ArrowLine("Red arrow", "GuideRed");
+        }
+
+        LineRenderer ArrowLine(string title, string material)
+        {
+            var part = new GameObject(title);
+            part.transform.SetParent(cue.transform, false);
+            var line = part.AddComponent<LineRenderer>();
+            line.sharedMaterial = Resources.Load<Material>(Kit + "Materials/" + material);
+            line.useWorldSpace = true;
+            line.positionCount = 5;
+            line.numCapVertices = 5;
+            line.numCornerVertices = 4;
+            line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            line.receiveShadows = false;
+            return line;
+        }
+
+        // Once the right tool is in the hand, point to where it has to go.
+        bool Destination(int toolIndex, out Vector3 spot)
+        {
+            spot = Vector3.zero;
+            if(toolIndex < 0 || round.Fire || round.Hazard) return false;
+            var tool = tools[toolIndex];
+            if(tool != held && !tool.grab.isSelected) return false;
+            switch(round.Step)
+            {
+                case 0: case 1:
+                    spot = tools[2].obj.transform.position + transform.up*.10f;
+                    return true;
+                case 2: case 3: return false;
+                case 19:
+                    spot = transform.TransformPoint(pass + Vector3.up*.04f);
+                    return true;
+                default:
+                    float side = round.Step is 11 or 13 or 15 ? -.11f : round.Step is 12 or 14 ? .11f : 0;
+                    spot = transform.TransformPoint(wok + new Vector3(side,.17f,0));
+                    return true;
+            }
+        }
+
+        // Returns the place for the short instruction, clear of the arrow.
+        Vector3 PointArrow(int toolIndex, Transform target)
+        {
+            bool placed = Destination(toolIndex, out var tip);
+            arrow.enabled = arrowEdge.enabled = placed || target;
+            if(!placed && !target) return transform.TransformPoint(prep + Vector3.up*.6f);
+            var eye = Camera.main ? Camera.main.transform : transform;
+            var side = Vector3.ProjectOnPlane(eye.right, Vector3.up).normalized;
+            if(side.sqrMagnitude < .5f) side = transform.right;
+            var axis = Vector3.up;
+            float size = 1f;
+            Vector3? textAt = null;
+            if(placed) tip += Vector3.up*.046f;
+            else if(desktopButtons.ContainsKey(target.gameObject))
+            {
+                size = ControlSize;
+                tip = target.position - target.forward*.05f;
+                if(Array.IndexOf(StackedControls, target.name) >= 0)
+                {
+                    // These sit one above another. Point from the right so no other button is covered.
+                    axis = target.right;
+                    side = Vector3.up;
+                    tip += axis*.095f;
+                    textAt = transform.TransformPoint(new Vector3(1.30f,1.53f,1.72f));
+                }
+                else tip += Vector3.up*(target.GetComponent<Collider>().bounds.extents.y + .02f);
+            }
+            else
+            {
+                var solid = target.GetComponent<Collider>();
+                tip = target.position;
+                if(solid) tip = new Vector3(solid.bounds.center.x, solid.bounds.max.y, solid.bounds.center.z);
+                else if(target == flame.transform) tip += Vector3.up*.45f;
+                tip += Vector3.up*.046f;
+            }
+            float wave = .5f*(1f + Mathf.Sin(Time.time*5f)), width = Mathf.Max(.012f,.02f*size);
+            var moving = tip + axis*(Travel*size*wave);
+            DrawArrow(arrow, moving, axis, side, Shaft*size, width);
+            // A pale edge just behind keeps the red readable against the red walls and signs.
+            var back = (moving - eye.position).normalized*.006f;
+            DrawArrow(arrowEdge, moving + back, axis, side, Shaft*size, width + .005f);
+            return textAt ?? tip + Vector3.up*((Shaft + Travel)*size + .055f);
+        }
+
+        static void DrawArrow(LineRenderer line, Vector3 tip, Vector3 axis, Vector3 side, float length, float width)
+        {
+            var shoulder = tip + axis*(length*.4f);
+            var wing = side*(length*(Wing/Shaft));
+            line.startWidth = line.endWidth = width;
+            line.SetPosition(0, tip + axis*length);
+            line.SetPosition(1, tip);
+            line.SetPosition(2, shoulder - wing);
+            line.SetPosition(3, tip);
+            line.SetPosition(4, shoulder + wing);
+        }
+
+        // ---- Fire extinguisher: pick it up during the drill and it sprays wherever it is pointed.
+        const float SprayRange = 3.6f, SprayWidth = .42f, SecondsToPutOut = 3f;
+        Tool extinguisher;
+        Transform nozzle;
+        AudioSource hiss;
+        readonly List<Transform> mist = new();
+        float fireDamped, firePutOutAt = -10f;
+        bool HoldingExtinguisher => extinguisher != null && (extinguisher == held || extinguisher.grab.isSelected);
+
+        Tool AddExtinguisher()
+        {
+            var item = Prop(Act.HeatOff, "Fire extinguisher", new Vector3(1.72f,.11f,-.95f), new Vector3(0,.47f,0), 1.2f);
+            var tool = tools[tools.Count-1];
+            tool.passive = true;
+            nozzle = item.transform.Find("Nozzle");
+            for(int i=0;i<16;i++)
+            {
+                var puff = Spawn("Extinguisher mist", Vector3.zero);
+                puff.SetActive(false);
+                mist.Add(puff.transform);
+            }
+            hiss = item.AddComponent<AudioSource>();
+            hiss.loop = true;
+            hiss.volume = .22f;
+            var noise = new System.Random(4);
+            var samples = new float[11025];
+            for(int i=0;i<samples.Length;i++) samples[i] = (float)noise.NextDouble()*2f-1f;
+            hiss.clip = AudioClip.Create("Extinguisher spray",samples.Length,1,22050,false);
+            hiss.clip.SetData(samples,0);
+            return tool;
+        }
+
+        // Headset: the ray of the hand that holds it. Desktop: the mouse pointer.
+        Ray SprayAim()
+        {
+            var eye = Camera.main;
+            var desktop = eye.GetComponentInParent<PlazaDesktopInput>();
+            if((extinguisher == held || (desktop && desktop.Active)) && Mouse.current != null)
+                return eye.ScreenPointToRay(Mouse.current.position.ReadValue());
+            var hand = extinguisher.grab.interactorsSelecting[0].transform;
+            for(var node = hand; node; node = node.parent)
+            {
+                var aim = node.Find("Aim Pose");
+                if(aim) return new Ray(aim.position, aim.forward);
+            }
+            return new Ray(hand.position, hand.forward);
+        }
+
+        void UpdateExtinguisher()
+        {
+            bool spraying = round.Fire && HoldingExtinguisher && Camera.main;
+            if(hiss.isPlaying != spraying) { if(spraying) hiss.Play(); else hiss.Stop(); }
+            if(!spraying)
+            {
+                foreach(var puff in mist) if(puff.gameObject.activeSelf) puff.gameObject.SetActive(false);
+                nozzle.localRotation = Quaternion.identity;
+                if(!round.Fire) fireDamped = 0;
+                else fireDamped = Mathf.Max(0, fireDamped - Time.deltaTime*.15f);
+                return;
+            }
+            var ray = SprayAim();
+            var fire = transform.TransformPoint(firePan + Vector3.up*.28f);
+            float along = Vector3.Dot(fire - ray.origin, ray.direction);
+            bool onTarget = along > 0 && Vector3.Distance(ray.origin + ray.direction*along, fire) < SprayWidth
+                && Vector3.Distance(nozzle.position, fire) < SprayRange;
+            var end = onTarget ? fire : ray.GetPoint(SprayRange);
+            var direction = (end - nozzle.position).normalized;
+            nozzle.rotation = Quaternion.LookRotation(direction, Vector3.up);
+            float length = Mathf.Min(Vector3.Distance(nozzle.position, end), SprayRange*.8f);
+            for(int i=0;i<mist.Count;i++)
+            {
+                float t = Mathf.Repeat(Time.time*1.7f + i/(float)mist.Count, 1), angle = i*2.4f;
+                var spread = nozzle.right*Mathf.Cos(angle) + nozzle.up*Mathf.Sin(angle);
+                mist[i].position = nozzle.position + direction*(.21f + t*Mathf.Max(0,length-.21f)) + spread*(.16f*t*Mathf.Repeat(i*.37f,1));
+                mist[i].localScale = Vector3.one*Mathf.Lerp(.035f,.38f,t);
+                mist[i].gameObject.SetActive(true);
+            }
+            fireDamped = onTarget ? fireDamped + Time.deltaTime/SecondsToPutOut : Mathf.Max(0, fireDamped - Time.deltaTime*.15f);
+            if(fireDamped < 1f || !round.PutOutFire()) return;
+            fireDamped = 0;
+            firePutOutAt = Time.time;
+        }
+
+        // The plaza opens its "leave the kitchen?" menu at the doorway, from about 3.43 m to 4 m in front
+        // of the room centre. During the drill, step past that strip to the phone outside.
+        const float DoorLine = -3.2f;
+        static readonly Vector3 PhoneSpot = new(.65f,-.067f,-6.9f), StoveSpot = new(0,0,.35f);
+        PlazaLocomotion mover;
+
+        void MovePlayer(Vector3 spot)
+        {
+            if(!mover) mover = FindFirstObjectByType<PlazaLocomotion>();
+            if(mover) mover.PlaceAt(transform.TransformPoint(spot), transform.rotation);
+        }
+
+        void LeaveThroughDoor()
+        {
+            if(round.Step != 6 || !round.Warned || !Camera.main) return;
+            var at = transform.InverseTransformPoint(Camera.main.transform.position);
+            if(at.z > DoorLine || at.z < -5.5f || Mathf.Abs(at.x) > 1.1f) return;
+            ReleaseTool();
+            MovePlayer(PhoneSpot);
+        }
+
+        void ReportFire()
+        {
+            if(!Camera.main || !round.CallFrom(transform.InverseTransformPoint(Camera.main.transform.position))) return;
+            if(!HoldingExtinguisher) ReturnHome(extinguisher);
+            // The fire is out. Return to the range, or the plaza treats the player as having left.
+            MovePlayer(StoveSpot);
+        }
         GameObject burntRice, warnButton, waterButton, moveButton, callButton, riceContents, vegetableContents;
         int refillCount;
         bool warningActive;
@@ -284,7 +473,7 @@ namespace Kitchen.Training
         {
             var exit = new GameObject("Front exit");
             exit.transform.SetParent(transform, false);
-            exit.transform.localPosition = new Vector3(0,1.2f,-5.55f);
+            exit.transform.localPosition = new Vector3(0,1.4f,-3.4f);
             flame = new GameObject("Oil fire");
             flame.transform.SetParent(transform,false);
             flame.transform.localPosition = firePan + Vector3.up * .11f;
@@ -329,14 +518,15 @@ namespace Kitchen.Training
             // The drill fire is on the second pan. Overheating and burning happen in the main wok.
             smoke.transform.localPosition = (round.Fire ? firePan : wok) + Vector3.up * .11f;
             float time=Time.time;
-            glow.intensity=1.6f+.35f*Mathf.Sin(time*19);
+            float left=1f-.85f*Mathf.Clamp01(fireDamped);
+            glow.intensity=(1.6f+.35f*Mathf.Sin(time*19))*left;
             for(int i=0;i<8;i++)
             {
                 float angle=i*2.4f;
                 var tongue=flame.transform.GetChild(i);
-                float height=.29f+.18f*Mathf.Sin(time*11+angle);
+                float height=(.29f+.18f*Mathf.Sin(time*11+angle))*left;
                 tongue.localPosition=new Vector3(.11f*Mathf.Cos(angle),height*.46f,.11f*Mathf.Sin(angle));
-                tongue.localScale=new Vector3(.14f,height,.14f);
+                tongue.localScale=new Vector3(.14f*left,height,.14f*left);
                 var puff=smoke.transform.GetChild(i);
                 float t=Mathf.Repeat(time*.66f+i/8f,1);
                 puff.localPosition=new Vector3(.10f*Mathf.Sin(angle+time),t*.94f+(round.Fire ? .32f : .06f),.07f*Mathf.Cos(angle));
@@ -344,20 +534,24 @@ namespace Kitchen.Training
             }
         }
 
-        void Feedback(string msg){if(msg.StartsWith("Review:")){transient="Follow the orange arrow and try again.";messageUntil=Time.time+2f;return;}transient=msg.StartsWith("Check")?"Try the highlighted step":msg;messageUntil=(msg.StartsWith("Check")||msg.StartsWith("Press")||msg.StartsWith("Switch off only"))?Time.time+1.4f:0;}
+        void Feedback(string msg){if(msg.StartsWith("Review:")){transient="Follow the red arrow and try again.";messageUntil=Time.time+2f;return;}transient=msg.StartsWith("Check")?"Try the highlighted step":msg;messageUntil=(msg.StartsWith("Check")||msg.StartsWith("Press")||msg.StartsWith("Switch off only"))?Time.time+1.4f:0;}
         readonly int[] targetTool={0,1,3,4,-1,5,-1,-1,2,3,4,6,6,6,6,6,7,-1,8,8};
         void Update(){
-            if(cue == null || !owner || !owner.Router)return;
+            if(!cue || !owner || !owner.Router)return;
             panel.SetVisible(!owner.Router.IsGameplayBlocked);
             if(owner.Router.IsGameplayBlocked) { ReleaseTool(); return; }
 #if UNITY_EDITOR
             HandleMouse();
 #endif
+            LeaveThroughDoor();
             if(Camera.main) round.CheckExit(transform.InverseTransformPoint(Camera.main.transform.position));
+            UpdateExtinguisher();
             UpdateDrill();
             warnButton.SetActive(round.Step == 6 && !round.Warned);
             callButton.SetActive(round.Step == 7);
             string instruction = round.Fire || round.Hazard || round.Complete ? round.Prompt : instructions[round.Step];
+            if(round.Fire && HoldingExtinguisher) instruction="Aim the spray at the flames";
+            else if(Time.time<firePutOutAt+3f) instruction="Fire out! Put the extinguisher down";
             int earned=(round.Step>=2?1:0)|(round.Step>=8?2:0)|(round.Step>=11?4:0)|(round.Step>=16?8:0);
             if (!round.Complete)
             {
@@ -372,16 +566,22 @@ namespace Kitchen.Training
             {
                 resultsShown=true;
                 panel.Finish(round.Results,31,round.Mistakes==0?"No mistakes!":$"Things to try again: {round.Mistakes}");
-                cue.Hide();prompt.gameObject.SetActive(false);shadow.gameObject.SetActive(false);
+                cue.SetActive(false);prompt.gameObject.SetActive(false);shadow.gameObject.SetActive(false);
             }
             int index=round.Complete?-1:targetTool[round.Step];
-            guideTarget=index>=0?tools[index].obj.transform:null;
+            Transform guideTarget=index>=0?tools[index].obj.transform:null;
             if(round.Hazard || !guideTarget){
-                string key=round.Hazard?(round.Cooling?"Reset pan":"Heat OFF"):round.Complete?"Next":round.Step==4?"Heat ON":round.Step==6?(round.Warned?"Front exit":"Warn others"):round.Step==7?"Simulate 999":"Heat OFF";
+                string key=round.Hazard?(round.Cooling?"Reset pan":"Heat OFF"):round.Complete?"Next":round.Step==4?"Heat ON":round.Step==6?(HoldingExtinguisher?"Oil fire":round.Warned?"Fire extinguisher":"Warn others"):round.Step==7?"Simulate 999":"Heat OFF";
                 guideTarget=transform.Find(key);
             }
+            var textAt=PointArrow(index,guideTarget);
             prompt.text=round.Complete?"":instruction;
             shadow.text=prompt.text;
+            prompt.transform.position=textAt;
+            var eye=Camera.main;
+            if(eye){var direction=prompt.transform.position-eye.transform.position;if(direction.sqrMagnitude>.0001f)prompt.transform.rotation=Quaternion.LookRotation(direction,Vector3.up);}
+            else prompt.transform.rotation=transform.rotation;
+            shadow.transform.SetPositionAndRotation(prompt.transform.position+prompt.transform.TransformVector(new Vector3(.0018f,-.002f,.0012f)),prompt.transform.rotation);
             choiceBoard.SetActive(round.Fire);waterButton.SetActive(round.Fire);moveButton.SetActive(round.Fire);
             rawEgg.SetActive(round.Step==1);
             eggMix.SetActive(round.Step>=2 && round.Step<=8);plated.SetActive(round.Step>=19);smoke.SetActive(round.Fire||round.Hazard);

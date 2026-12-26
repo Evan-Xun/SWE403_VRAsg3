@@ -65,7 +65,7 @@ public static class ChineseRoundCheck
         for(int i=0;i<6;i++) Require(round.TryAction(path[i]),"checkpoint");
         Require(!round.TryAction(Act.SplashWater) && round.Mistakes==2,"fire penalty");
         Require(round.TryAction(Act.WarnOthers) && round.TryAction(Act.Evacuate) && round.TryAction(Act.ReportOutside),"checkpoint");
-        ExpireIdle(round);Require(round.Hazard,"overheat");
+        ExpireIdle(round);Require(round.Hazard,"overheat");Require(!round.PutOutFire(),"extinguisher only works on the drill fire");
         Require(!round.TryAction(Act.EggIntoWok),"hot oil blocks egg");
         Require(round.TryAction(Act.HeatOff),"turn off heat");
         Require(!round.TryAction(Act.CoolOil),"cooldown gate");
@@ -79,6 +79,11 @@ public static class ChineseRoundCheck
         for(int i=2;i<6;i++)Require(round.TryAction(path[i]),"reprepare");
         Require(round.Step==8 && !round.Fire,"no repeated drill");
         for(int i=8;i<path.Length;i++)Require(round.TryAction(path[i]),"recovered completion");
+        typeof(FriedRiceRound).GetMethod("OnEnable",flags).Invoke(round,null);
+        for(int i=0;i<6;i++) Require(round.TryAction(path[i]),"extinguisher route");
+        Require(round.Fire && round.PutOutFire() && !round.Fire && round.Step==8,"extinguisher puts the fire out");
+        for(int i=8;i<path.Length;i++) Require(round.TryAction(path[i]),"extinguisher completion");
+        Require(round.Complete && round.Score==100,"extinguisher full score");
         Debug.Log("A2_A3_PASS conditional events, cooling gates, discarded batch, no repeated fire and completion.");
         Debug.Log("CHINESE_CHECK_PASS scene binding, station assembly, twenty-step completion, round reset and duplicate penalty.");
     }
