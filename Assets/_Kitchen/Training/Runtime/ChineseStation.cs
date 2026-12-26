@@ -241,9 +241,116 @@ namespace Kitchen.Training
 
             prompt=Label("",Vector3.zero,.020f);prompt.color=new Color(1,.95f,.81f);prompt.fontStyle=FontStyle.Bold;
             shadow=Label("",Vector3.zero,.020f);shadow.fontStyle=FontStyle.Bold;shadow.color=new Color(.17f,.10f,.055f);
-            cue=Spawn("Guide marker",prep);
+            BuildArrow();
         }
         const float WokFood = .05f;
+
+        // ---- Guide arrow. Same shape, size and movement as the bakery's pointer, in red.
+        const float Shaft = .18f, Wing = .058f, Travel = .066f, ControlSize = .48f;
+        static readonly string[] StackedControls = { "Heat ON", "Heat OFF", "Reset pan" };
+        LineRenderer arrow, arrowEdge;
+
+        void BuildArrow()
+        {
+            cue = new GameObject("Guide arrow");
+            cue.transform.SetParent(transform, false);
+            arrowEdge = ArrowLine("Pale edge", "GuideEdge");
+            arrow = ArrowLine("Red arrow", "GuideRed");
+        }
+
+        LineRenderer ArrowLine(string title, string material)
+        {
+            var part = new GameObject(title);
+            part.transform.SetParent(cue.transform, false);
+            var line = part.AddComponent<LineRenderer>();
+            line.sharedMaterial = Resources.Load<Material>(Kit + "Materials/" + material);
+            line.useWorldSpace = true;
+            line.positionCount = 5;
+            line.numCapVertices = 5;
+            line.numCornerVertices = 4;
+            line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            line.receiveShadows = false;
+            return line;
+        }
+
+        // Once the right tool is in the hand, point to where it has to go.
+        bool Destination(int toolIndex, out Vector3 spot)
+        {
+            spot = Vector3.zero;
+            if(toolIndex < 0 || round.Fire || round.Hazard) return false;
+            var tool = tools[toolIndex];
+            if(tool != held && !tool.grab.isSelected) return false;
+            switch(round.Step)
+            {
+                case 0: case 1:
+                    spot = tools[2].obj.transform.position + transform.up*.10f;
+                    return true;
+                case 2: case 3: return false;
+                case 19:
+                    spot = transform.TransformPoint(pass + Vector3.up*.04f);
+                    return true;
+                default:
+                    float side = round.Step is 11 or 13 or 15 ? -.11f : round.Step is 12 or 14 ? .11f : 0;
+                    spot = transform.TransformPoint(wok + new Vector3(side,.17f,0));
+                    return true;
+            }
+        }
+
+        // Returns the place for the short instruction, clear of the arrow.
+        Vector3 PointArrow(int toolIndex, Transform target)
+        {
+            bool placed = Destination(toolIndex, out var tip);
+            arrow.enabled = arrowEdge.enabled = placed || target;
+            if(!placed && !target) return transform.TransformPoint(prep + Vector3.up*.6f);
+            var eye = Camera.main ? Camera.main.transform : transform;
+            var side = Vector3.ProjectOnPlane(eye.right, Vector3.up).normalized;
+            if(side.sqrMagnitude < .5f) side = transform.right;
+            var axis = Vector3.up;
+            float size = 1f;
+            Vector3? textAt = null;
+            if(placed) tip += Vector3.up*.046f;
+            else if(desktopButtons.ContainsKey(target.gameObject))
+            {
+                size = ControlSize;
+                tip = target.position - target.forward*.05f;
+                if(Array.IndexOf(StackedControls, target.name) >= 0)
+                {
+                    // These sit one above another. Point from the right so no other button is covered.
+                    axis = target.right;
+                    side = Vector3.up;
+                    tip += axis*.095f;
+                    textAt = transform.TransformPoint(new Vector3(1.30f,1.53f,1.72f));
+                }
+                else tip += Vector3.up*(target.GetComponent<Collider>().bounds.extents.y + .02f);
+            }
+            else
+            {
+                var solid = target.GetComponent<Collider>();
+                tip = target.position;
+                if(solid) tip = new Vector3(solid.bounds.center.x, solid.bounds.max.y, solid.bounds.center.z);
+                else if(target == flame.transform) tip += Vector3.up*.45f;
+                tip += Vector3.up*.046f;
+            }
+            float wave = .5f*(1f + Mathf.Sin(Time.time*5f)), width = Mathf.Max(.012f,.02f*size);
+            var moving = tip + axis*(Travel*size*wave);
+            DrawArrow(arrow, moving, axis, side, Shaft*size, width);
+            // A pale edge just behind keeps the red readable against the red walls and signs.
+            var back = (moving - eye.position).normalized*.006f;
+            DrawArrow(arrowEdge, moving + back, axis, side, Shaft*size, width + .005f);
+            return textAt ?? tip + Vector3.up*((Shaft + Travel)*size + .055f);
+        }
+
+        static void DrawArrow(LineRenderer line, Vector3 tip, Vector3 axis, Vector3 side, float length, float width)
+        {
+            var shoulder = tip + axis*(length*.4f);
+            var wing = side*(length*(Wing/Shaft));
+            line.startWidth = line.endWidth = width;
+            line.SetPosition(0, tip + axis*length);
+            line.SetPosition(1, tip);
+            line.SetPosition(2, shoulder - wing);
+            line.SetPosition(3, tip);
+            line.SetPosition(4, shoulder + wing);
+        }
 
         // ---- Fire extinguisher: pick it up during the drill and it sprays wherever it is pointed.
         const float SprayRange = 3.6f, SprayWidth = .42f, SecondsToPutOut = 3f;
@@ -427,7 +534,7 @@ namespace Kitchen.Training
             }
         }
 
-        void Feedback(string msg){if(msg.StartsWith("Review:")){transient="Follow the yellow dot and try again.";messageUntil=Time.time+2f;return;}transient=msg.StartsWith("Check")?"Try the highlighted step":msg;messageUntil=(msg.StartsWith("Check")||msg.StartsWith("Press")||msg.StartsWith("Switch off only"))?Time.time+1.4f:0;}
+        void Feedback(string msg){if(msg.StartsWith("Review:")){transient="Follow the red arrow and try again.";messageUntil=Time.time+2f;return;}transient=msg.StartsWith("Check")?"Try the highlighted step":msg;messageUntil=(msg.StartsWith("Check")||msg.StartsWith("Press")||msg.StartsWith("Switch off only"))?Time.time+1.4f:0;}
         readonly int[] targetTool={0,1,3,4,-1,5,-1,-1,2,3,4,6,6,6,6,6,7,-1,8,8};
         void Update(){
             if(!cue || !owner || !owner.Router)return;
@@ -467,19 +574,10 @@ namespace Kitchen.Training
                 string key=round.Hazard?(round.Cooling?"Reset pan":"Heat OFF"):round.Complete?"Next":round.Step==4?"Heat ON":round.Step==6?(HoldingExtinguisher?"Oil fire":round.Warned?"Fire extinguisher":"Warn others"):round.Step==7?"Simulate 999":"Heat OFF";
                 guideTarget=transform.Find(key);
             }
-            if(guideTarget)
-            {
-                // Float above the top of the object, not inside tall ones such as the oil bottle.
-                var top=guideTarget.position;
-                var solid=guideTarget.GetComponent<Collider>();
-                if(solid) top=new Vector3(solid.bounds.center.x,solid.bounds.max.y,solid.bounds.center.z);
-                else if(guideTarget==flame.transform) top+=Vector3.up*.45f;
-                cue.transform.position=top+Vector3.up*(.07f+.02f*Mathf.Sin(Time.time*4));
-            }
-            cue.transform.localScale=Vector3.one*.023f;
+            var textAt=PointArrow(index,guideTarget);
             prompt.text=round.Complete?"":instruction;
             shadow.text=prompt.text;
-            prompt.transform.position=cue.transform.position+Vector3.up*.083f;
+            prompt.transform.position=textAt;
             var eye=Camera.main;
             if(eye){var direction=prompt.transform.position-eye.transform.position;if(direction.sqrMagnitude>.0001f)prompt.transform.rotation=Quaternion.LookRotation(direction,Vector3.up);}
             else prompt.transform.rotation=transform.rotation;
