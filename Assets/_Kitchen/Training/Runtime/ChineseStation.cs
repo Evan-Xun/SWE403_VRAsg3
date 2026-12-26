@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.XR;
@@ -75,6 +76,102 @@ namespace Kitchen.Training
         Plane dragPlane;
         Vector3 dragOffset;
         bool wasKinematic;
+
+        bool openingEgg;
+        Mesh shellMesh;
+        AudioClip crackSound;
+
+        void TryCrackEgg(bool trigger)
+        {
+            if (openingEgg || round.Step != 0 || !owner || !owner.Router || owner.Router.IsGameplayBlocked) return;
+            var egg = tools[0];
+            if (!egg.grab.isSelected && held != egg) return;
+            var bowl = tools[2].obj.transform;
+            var center = egg.obj.transform.position;
+            // The Chinese bowl is 22 cm wide and its rim is 8.5 cm above the base.
+            Vector3 offset = bowl.InverseTransformPoint(center) - Vector3.up * .085f;
+            float radius = new Vector2(offset.x, offset.z).magnitude;
+            bool atRim = radius > .065f && radius < .15f && offset.y > -.025f && offset.y < .107f;
+            bool above = radius < .15f && offset.y >= 0 && offset.y < .33f;
+            if (Vector3.Dot(bowl.up, Vector3.up) < .75f || !(atRim || trigger && above)) return;
+
+            openingEgg = true;
+            StartCoroutine(OpenEgg(egg, bowl, center));
+        }
+
+        void PlayCrack()
+        {
+            const int rate = 24000;
+            var samples = new float[3600];
+            var noise = new System.Random(17);
+            for (int i = 0; i < samples.Length; i++)
+            {
+                float time = i / (float)rate;
+                float pulse = Mathf.Exp(-105f * time);
+                if (time > .048f) pulse += .65f * Mathf.Exp(-80f * (time - .048f));
+                samples[i] = pulse * (float)(noise.NextDouble() * 2 - 1);
+            }
+            crackSound = AudioClip.Create("Eggshell snap", samples.Length, 1, rate, false);
+            crackSound.SetData(samples, 0);
+            AudioSource.PlayClipAtPoint(crackSound, tools[2].obj.transform.position, .65f);
+        }
+
+        System.Collections.IEnumerator OpenEgg(Tool egg, Transform bowl, Vector3 center)
+        {
+            // Wait until XR has finished dispatching the activation event.
+            yield return null;
+            if (held == egg) ReleaseTool();
+            foreach (var hand in egg.grab.interactorsSelecting.ToArray())
+                egg.grab.interactionManager.SelectExit(hand, egg.grab);
+            egg.obj.SetActive(false);
+            PlayCrack();
+            shellMesh = BakingTraining.CreateHalfShell();
+            var halves = new Transform[2];
+            for (int i = 0; i < halves.Length; i++)
+            {
+                var half = new GameObject("Broken shell", typeof(MeshFilter), typeof(MeshRenderer));
+                half.transform.SetParent(transform, false);
+                half.GetComponent<MeshFilter>().sharedMesh = shellMesh;
+                half.GetComponent<MeshRenderer>().sharedMaterial = egg.obj.GetComponent<MeshRenderer>().sharedMaterial;
+                halves[i] = half.transform;
+            }
+
+            var eye = Camera.main;
+            var side = Vector3.ProjectOnPlane(eye ? eye.transform.right : transform.right, Vector3.up).normalized;
+            if (side.sqrMagnitude < .5f) side = transform.right;
+            var facing = Quaternion.LookRotation(Vector3.Cross(side, Vector3.up));
+            var drop = Instantiate(rawEgg, bowl);
+            drop.name = "Falling egg";
+            var pivot = drop.GetComponent<MeshFilter>().sharedMesh.bounds.center;
+            for (float t = 0; t < 1; t += Time.deltaTime * 1.4f)
+            {
+                Vector3 above = bowl.TransformPoint(Vector3.up * .23f);
+                for (int i = 0; i < halves.Length; i++)
+                {
+                    float sign = i == 0 ? -1 : 1;
+                    halves[i].position = Vector3.Lerp(center, above, t * 4) + side * sign * (.003f + .06f * t);
+                    halves[i].rotation = facing * Quaternion.Euler(0, i == 0 ? 180 : 0, 53 * t);
+                }
+                drop.SetActive(t >= .3f);
+                float fall = Mathf.Clamp01((t - .3f) / .52f);
+                float spread = Mathf.SmoothStep(.27f, 1, Mathf.InverseLerp(.75f, 1, fall));
+                drop.transform.localScale = new Vector3(spread, 1 + 1.4f * Mathf.Sin(Mathf.PI * fall), spread);
+                drop.transform.localPosition = Vector3.Lerp(Vector3.up * .217f, pivot, fall * fall)
+                    - Vector3.Scale(pivot, drop.transform.localScale);
+                yield return null;
+            }
+            foreach (var half in halves) Destroy(half.gameObject);
+            Destroy(drop);
+            round.TryAction(Act.CrackEgg);
+            rawEgg.SetActive(round.Step == 1);
+            openingEgg = false;
+        }
+
+        void OnDestroy()
+        {
+            if (shellMesh) Destroy(shellMesh);
+            if (crackSound) Destroy(crackSound);
+        }
 
         void ReleaseTool(){
             if(held == null) return;
@@ -212,6 +309,7 @@ namespace Kitchen.Training
             Prop(Act.Season, "Seasoning", new Vector3(.76f,.916f,1.36f), new Vector3(0,.06f,0));
             var plate = Prop(Act.Plate, "Serving plate", new Vector3(1.70f,.921f,.56f), Vector3.zero, .3f);
 
+            tools[0].grab.activated.AddListener(_ => TryCrackEgg(true));
             rawEgg = eggBowl.transform.Find("Raw egg").gameObject;
             eggMix = eggBowl.transform.Find("Beaten egg").gameObject;
             riceContents = riceBowl.transform.Find("Contents").gameObject;
@@ -550,6 +648,9 @@ namespace Kitchen.Training
             warnButton.SetActive(round.Step == 6 && !round.Warned);
             callButton.SetActive(round.Step == 7);
             string instruction = round.Fire || round.Hazard || round.Complete ? round.Prompt : instructions[round.Step];
+            if (round.Step == 0 && (tools[0].grab.isSelected || held == tools[0]))
+                instruction = "Tap the rim or press trigger over the bowl";
+            if (openingEgg) instruction = "Cracking the egg...";
             if(round.Fire && HoldingExtinguisher) instruction="Aim the spray at the flames";
             else if(Time.time<firePutOutAt+3f) instruction="Fire out! Put the extinguisher down";
             int earned=(round.Step>=2?1:0)|(round.Step>=8?2:0)|(round.Step>=11?4:0)|(round.Step>=16?8:0);
@@ -574,6 +675,7 @@ namespace Kitchen.Training
                 string key=round.Hazard?(round.Cooling?"Reset pan":"Heat OFF"):round.Complete?"Next":round.Step==4?"Heat ON":round.Step==6?(HoldingExtinguisher?"Oil fire":round.Warned?"Fire extinguisher":"Warn others"):round.Step==7?"Simulate 999":"Heat OFF";
                 guideTarget=transform.Find(key);
             }
+            if (openingEgg) guideTarget = tools[2].obj.transform;
             var textAt=PointArrow(index,guideTarget);
             prompt.text=round.Complete?"":instruction;
             shadow.text=prompt.text;
@@ -595,12 +697,17 @@ namespace Kitchen.Training
                 if(!t.grab.isSelected && t != held){t.zone=-1;if(p.y<.25f)ReturnHome(t);continue;}
                 if(t.passive) continue;
                 Act a=t.action; Vector3 target=wok;int zone=0;
-                if(a==Act.CrackEgg || a==Act.BeatEgg)target=transform.InverseTransformPoint(tools[2].obj.transform.TransformPoint(tools[2].tip));
+                if (a == Act.CrackEgg)
+                {
+                    TryCrackEgg(false);
+                    continue;
+                }
+                if(a==Act.BeatEgg)target=transform.InverseTransformPoint(tools[2].obj.transform.TransformPoint(tools[2].tip));
                 if(round.Step==2 && a==Act.RiceIntoWok){a=Act.PrepareRice;target=t.home;}
                 if(round.Step==3 && a==Act.VegetablesIntoWok){a=Act.PrepareVegetables;target=t.home;}
                 if(a==Act.StirLeft){zone=p.x<wok.x-.045f?1:p.x>wok.x+.045f?2:-1;if(zone==2)a=Act.StirRight;}
                 if(a==Act.Plate && round.Step==19){a=Act.Deliver;target=pass;}
-                float reach=a==Act.CrackEgg?.24f:a==Act.BeatEgg?.20f:.40f;
+                float reach = a == Act.BeatEgg ? .20f : .40f;
                 if(Vector3.Distance(p,target)>reach || (a==Act.AddOil && Vector3.Angle(t.obj.transform.up,Vector3.up)<35f))zone=-1;
                 if(a==Act.BeatEgg && round.Step==1){
                     if(zone<0){whiskInside=false;whiskTravel=0;continue;}
